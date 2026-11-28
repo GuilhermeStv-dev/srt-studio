@@ -3,7 +3,9 @@
  * - Conta só enquanto um programa de edição está na frente (Premiere, After Effects,
  *   Audition, Media Encoder, Photoshop) e você mexeu no mouse/teclado nos últimos
  *   N minutos. Ao ficar parado, o tempo parado é descontado.
- * - Tudo fica em <dados do usuário>/SRTX/tempo.json.
+ * - Tudo fica num arquivo só no OneDrive (Vídeos/SRTX/tempos.json), que sincroniza
+ *   Mac e PC; sem OneDrive, em <dados do usuário>/SRTX/tempos.json. Os vídeos são
+ *   identificados pelo nome do projeto (igual nos dois computadores).
  * Sinais do sistema, sem permissão extra: no Mac `lsappinfo` (programa na frente) e
  * `ioreg` (tempo parado); no Windows um PowerShell que fica aberto e lê os dois. */
 (function () {
@@ -22,7 +24,7 @@
     steps: DEFAULT_STEPS.slice(),
     idleMinutes: 3,
     running: false,
-    videos: {} // chave = caminho do projeto: {name, steps: {etapa: segundos}, done: {etapa: true}, current, updated}
+    videos: {} // chave = nome do .prproj: {name, path, steps: {etapa: segundos}, done, skipped, current, updated, finished}
   }
   var live = {
     project: null, // {path, name}
@@ -45,29 +47,93 @@
     return path.join(os.homedir(), '.config')
   }
 
+  var RUNNING_KEY = 'srtx.timer.running' // ligado/pausado é de cada computador
+
+  // Pasta Vídeos/SRTX dentro do OneDrive (Mac: ~/Library/CloudStorage/OneDrive-*).
+  function cloudDir() {
+    var bases = []
+    if (process.env.OneDrive) bases.push(process.env.OneDrive)
+    if (process.env.OneDriveConsumer) bases.push(process.env.OneDriveConsumer)
+    var cloud = path.join(os.homedir(), 'Library', 'CloudStorage')
+    try { fs.readdirSync(cloud).forEach(function (n) { if (/^OneDrive/i.test(n)) bases.push(path.join(cloud, n)) }) } catch (error) {}
+    for (var i = 0; i < bases.length; i++) {
+      var names = ['Videos', 'Vídeos']
+      for (var j = 0; j < names.length; j++) {
+        var videos = path.join(bases[i], names[j])
+        if (fs.existsSync(videos)) return path.join(videos, 'SRTX')
+      }
+    }
+    return ''
+  }
+
+  var fileCache = ''
+
   function dataFile() {
-    var dir = path.join(userDataDir(), 'SRTX')
+    if (fileCache) return fileCache
+    var dir = cloudDir() || path.join(userDataDir(), 'SRTX')
     try { fs.mkdirSync(dir, { recursive: true }) } catch (error) {}
-    return path.join(dir, 'tempo.json')
+    fileCache = path.join(dir, 'tempos.json')
+    return fileCache
+  }
+
+  function readFile(file) {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch (error) { return null }
+  }
+
+  // Versões antigas guardavam por caminho do projeto: passa a chave para o nome do .prproj.
+  function rekey(videos) {
+    var out = {}
+    Object.keys(videos || {}).forEach(function (k) {
+      var v = videos[k]
+      var key = (/\.prproj$/i.test(k) ? path.basename(k) : k).normalize('NFC')
+      if (!v.path && k !== key) v.path = k
+      if (!v.skipped) v.skipped = {}
+      if (!out[key] || (v.updated || 0) > (out[key].updated || 0)) out[key] = v
+    })
+    return out
   }
 
   function load() {
     if (!fs) return
-    try {
-      var saved = JSON.parse(fs.readFileSync(dataFile(), 'utf8'))
-      if (saved && saved.steps && saved.steps.length) data.steps = saved.steps
-      if (saved && saved.idleMinutes) data.idleMinutes = saved.idleMinutes
-      if (saved && saved.videos) data.videos = saved.videos
-      data.running = !!(saved && saved.running)
-    } catch (error) {}
+    var saved = readFile(dataFile())
+    if (!saved) {
+      // Primeira vez com o arquivo no OneDrive: traz o que estava só neste computador.
+      saved = readFile(path.join(userDataDir(), 'SRTX', 'tempo.json'))
+      if (saved) live.dirty = true
+    }
+    if (saved && saved.steps && saved.steps.length) data.steps = saved.steps
+    if (saved && saved.idleMinutes) data.idleMinutes = saved.idleMinutes
+    if (saved && saved.videos) data.videos = rekey(saved.videos)
+    try { data.running = localStorage.getItem(RUNNING_KEY) === '1' } catch (error) {}
   }
 
+  // Antes de gravar, junta com o que está no arquivo (o outro computador pode ter
+  // gravado): para cada vídeo fica a versão mexida por último.
   function save() {
     if (!fs || !live.dirty) return
     live.dirty = false
+    try { localStorage.setItem(RUNNING_KEY, data.running ? '1' : '0') } catch (error) {}
     try {
+      var disk = readFile(dataFile())
+      if (disk && disk.videos) {
+        var other = rekey(disk.videos)
+        Object.keys(other).forEach(function (k) {
+          var mine = data.videos[k]
+          var isCurrent = live.project && live.project.key === k
+          if (!mine || (!isCurrent && (other[k].updated || 0) > (mine.updated || 0))) data.videos[k] = other[k]
+        })
+      }
+      // Projeto só aberto, sem tempo nem etapa marcada, não vai para o arquivo.
+      var kept = {}
+      Object.keys(data.videos).forEach(function (k) {
+        var v = data.videos[k]
+        var used = Object.keys(v.steps || {}).some(function (st) { return v.steps[st] >= 1 }) ||
+          Object.keys(v.done || {}).length || Object.keys(v.skipped || {}).length
+        if (used) kept[k] = v
+      })
+      var out = { version: 2, steps: data.steps, idleMinutes: data.idleMinutes, videos: kept }
       var tmp = dataFile() + '.tmp'
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 1))
+      fs.writeFileSync(tmp, JSON.stringify(out, null, 1))
       fs.renameSync(tmp, dataFile())
     } catch (error) {}
   }
@@ -129,7 +195,7 @@
   // ---------- Projeto aberto ----------
   function refreshProject() {
     if (!host.available) {
-      live.project = { path: 'demo', name: 'Vídeo de demonstração' }
+      live.project = { path: 'demo', key: 'demo', name: 'Vídeo de demonstração' }
       return
     }
     new Promise(function (resolve) {
@@ -142,7 +208,8 @@
       }
       var name = path.basename(projectPath).replace(/\.prproj$/i, '')
       if (!live.project || live.project.path !== projectPath) {
-        live.project = { path: projectPath, name: name }
+        // NFC: o Mac guarda acentos decompostos e o Windows não; a chave tem de bater nos dois.
+        live.project = { path: projectPath, key: path.basename(projectPath).normalize('NFC'), name: name.normalize('NFC') }
         renderIfVisible()
       }
     }).catch(function () {})
@@ -150,11 +217,10 @@
 
   function videoFor(project) {
     if (!project) return null
-    var v = data.videos[project.path]
-    if (!v) {
-      v = data.videos[project.path] = { name: project.name, steps: {}, done: {}, current: data.steps[0], updated: Date.now() }
-      live.dirty = true
-    }
+    var v = data.videos[project.key]
+    if (!v) v = data.videos[project.key] = { name: project.name, path: project.path, steps: {}, done: {}, skipped: {}, current: data.steps[0], updated: Date.now() }
+    if (!v.skipped) v.skipped = {}
+    v.path = project.path
     if (data.steps.indexOf(v.current) === -1) v.current = data.steps[0]
     return v
   }
@@ -211,7 +277,7 @@
   }
 
   function total(video) {
-    return Object.keys(video.steps).reduce(function (sum, k) { return sum + (video.steps[k] || 0) }, 0)
+    return Object.keys(video.steps).reduce(function (sum, k) { return sum + (video.skipped && video.skipped[k] ? 0 : video.steps[k] || 0) }, 0)
   }
 
   function shortName(name) {
@@ -259,7 +325,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.timer-step'), function (row) {
       var step = row.dataset.step
       var t = row.querySelector('.timer-step-t')
-      if (t) t.textContent = video.steps[step] ? human(video.steps[step]) : ''
+      if (t) t.textContent = video.skipped[step] ? '' : video.steps[step] ? human(video.steps[step]) : ''
     })
   }
 
@@ -278,21 +344,29 @@
     list.innerHTML = ''
     data.steps.forEach(function (step) {
       var li = document.createElement('li')
-      li.className = 'timer-step' + (video && video.current === step ? ' is-current' : '') + (video && video.done[step] ? ' is-done' : '')
+      var skipped = !!(video && video.skipped[step])
+      li.className = 'timer-step' + (video && video.current === step ? ' is-current' : '') + (video && video.done[step] ? ' is-done' : '') + (skipped ? ' is-skipped' : '')
       li.dataset.step = step
       var check = document.createElement('span')
       check.className = 'timer-step-check'
-      check.textContent = video && video.done[step] ? '✓' : ''
+      check.textContent = skipped ? '–' : video && video.done[step] ? '✓' : ''
       var name = document.createElement('span')
       name.className = 'timer-step-n'
       name.textContent = step
       var t = document.createElement('span')
       t.className = 'timer-step-t'
+      var skip = document.createElement('button')
+      skip.type = 'button'
+      skip.className = 'link timer-skip'
+      skip.textContent = skipped ? 'Vou fazer' : 'Não faço'
+      skip.title = skipped ? 'Voltar a contar esta etapa neste vídeo' : 'Pular esta etapa neste vídeo (fica fora do total e das médias)'
+      skip.addEventListener('click', function (event) { event.stopPropagation(); toggleSkip(step) })
       li.appendChild(check)
       li.appendChild(name)
       li.appendChild(t)
-      li.title = 'Mudar para esta etapa'
-      li.addEventListener('click', function () { switchStep(step) })
+      li.appendChild(skip)
+      li.title = skipped ? 'Etapa pulada neste vídeo' : 'Mudar para esta etapa'
+      li.addEventListener('click', function () { if (!skipped) switchStep(step) })
       list.appendChild(li)
     })
     renderClock()
@@ -304,14 +378,18 @@
     }
   }
 
-  // Médias por etapa entre os vídeos com tempo e a lista dos últimos vídeos.
+  var MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+  var openHistory = {}
+  var monthsShown = 3
+
+  // Médias por etapa (só vídeos que fizeram a etapa) e histórico por mês.
   function renderReport() {
-    var videos = Object.keys(data.videos).map(function (k) { return data.videos[k] }).filter(function (v) { return total(v) >= 60 })
+    var videos = Object.keys(data.videos).map(function (k) { return { key: k, v: data.videos[k] } }).filter(function (e) { return total(e.v) >= 60 })
     var box = $('timer-report')
     box.innerHTML = ''
     if (!videos.length) {
       var empty = document.createElement('small')
-      empty.textContent = 'As médias aparecem depois do primeiro vídeo com tempo contado.'
+      empty.textContent = 'O histórico aparece depois do primeiro vídeo com tempo contado.'
       box.appendChild(empty)
       return
     }
@@ -319,13 +397,13 @@
     avg.className = 'timer-avg'
     var head = document.createElement('div')
     head.className = 'timer-avg-head'
-    var totals = videos.map(total)
-    head.textContent = 'Média por vídeo: ' + human(totals.reduce(function (a, b) { return a + b }, 0) / videos.length) + ' (' + videos.length + (videos.length === 1 ? ' vídeo)' : ' vídeos)')
+    var sum = videos.reduce(function (a, e) { return a + total(e.v) }, 0)
+    head.textContent = 'Média por vídeo: ' + human(sum / videos.length) + ' (' + videos.length + (videos.length === 1 ? ' vídeo)' : ' vídeos)')
     avg.appendChild(head)
     var max = 1
     var averages = data.steps.map(function (step) {
-      var with_ = videos.filter(function (v) { return v.steps[step] > 0 })
-      var value = with_.length ? with_.reduce(function (a, v) { return a + v.steps[step] }, 0) / with_.length : 0
+      var did = videos.filter(function (e) { return !e.v.skipped[step] && e.v.steps[step] > 0 })
+      var value = did.length ? did.reduce(function (a, e) { return a + e.v.steps[step] }, 0) / did.length : 0
       max = Math.max(max, value)
       return { step: step, value: value }
     })
@@ -348,20 +426,75 @@
     })
     box.appendChild(avg)
 
-    var recent = document.createElement('ol')
-    recent.className = 'timer-recent'
-    videos.sort(function (a, b) { return b.updated - a.updated }).slice(0, 8).forEach(function (v) {
-      var li = document.createElement('li')
-      var n = document.createElement('span')
-      n.textContent = shortName(v.name)
-      n.title = v.name
-      var t = document.createElement('span')
-      t.textContent = human(total(v))
-      li.appendChild(n)
-      li.appendChild(t)
-      recent.appendChild(li)
+    // Histórico: agrupado pelo mês em que o vídeo foi concluído (ou mexido por último).
+    var groups = {}
+    videos.forEach(function (e) {
+      var d = new Date(e.v.finished || e.v.updated || Date.now())
+      var key = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2)
+      ;(groups[key] = groups[key] || []).push(e)
     })
-    box.appendChild(recent)
+    var months = Object.keys(groups).sort().reverse()
+    months.slice(0, monthsShown).forEach(function (key) {
+      var list = groups[key].sort(function (a, b) { return (b.v.finished || b.v.updated) - (a.v.finished || a.v.updated) })
+      var monthTotal = list.reduce(function (a, e) { return a + total(e.v) }, 0)
+      var title = document.createElement('div')
+      title.className = 'timer-month'
+      var parts = key.split('-')
+      title.textContent = MONTH_NAMES[Number(parts[1]) - 1] + ' ' + parts[0]
+      var meta = document.createElement('span')
+      meta.textContent = list.length + (list.length === 1 ? ' vídeo · ' : ' vídeos · ') + human(monthTotal)
+      title.appendChild(meta)
+      box.appendChild(title)
+      var ol = document.createElement('ol')
+      ol.className = 'timer-recent'
+      list.forEach(function (e) {
+        var li = document.createElement('li')
+        li.className = 'timer-hist' + (openHistory[e.key] ? ' is-open' : '')
+        var row = document.createElement('div')
+        row.className = 'timer-hist-row'
+        var n = document.createElement('span')
+        n.textContent = (e.v.finished ? '✓ ' : '') + shortName(e.v.name)
+        n.title = e.v.name + (e.v.finished ? '\nConcluído em ' + new Date(e.v.finished).toLocaleDateString('pt-BR') : '\nEm andamento')
+        var t = document.createElement('span')
+        t.textContent = human(total(e.v))
+        row.appendChild(n)
+        row.appendChild(t)
+        li.appendChild(row)
+        if (openHistory[e.key]) {
+          var detail = document.createElement('div')
+          detail.className = 'timer-hist-detail'
+          data.steps.forEach(function (step) {
+            var line = document.createElement('div')
+            var a = document.createElement('span')
+            a.textContent = step
+            var b = document.createElement('span')
+            b.textContent = e.v.skipped[step] ? 'não fez' : e.v.steps[step] ? human(e.v.steps[step]) : '—'
+            line.appendChild(a)
+            line.appendChild(b)
+            detail.appendChild(line)
+          })
+          li.appendChild(detail)
+        }
+        row.addEventListener('click', function () {
+          openHistory[e.key] = !openHistory[e.key]
+          renderReport()
+        })
+        ol.appendChild(li)
+      })
+      box.appendChild(ol)
+    })
+    if (months.length > monthsShown) {
+      var more = document.createElement('button')
+      more.type = 'button'
+      more.className = 'link'
+      more.textContent = 'Ver meses anteriores'
+      more.addEventListener('click', function () { monthsShown += 6; renderReport() })
+      box.appendChild(more)
+    }
+    var where = document.createElement('small')
+    where.className = 'timer-where'
+    where.textContent = 'Guardado em ' + (dataFile().indexOf('OneDrive') !== -1 ? 'OneDrive › Vídeos › SRTX' : 'este computador') + '.'
+    box.appendChild(where)
   }
 
   // ---------- Ações ----------
@@ -379,6 +512,7 @@
     var video = videoFor(live.project)
     if (!video) return
     video.current = step
+    video.updated = Date.now()
     live.dirty = true
     save()
     render()
@@ -388,15 +522,42 @@
     var video = videoFor(live.project)
     if (!video) return
     video.done[video.current] = true
-    var index = data.steps.indexOf(video.current)
-    var next = data.steps.slice(index + 1).concat(data.steps.slice(0, index)).filter(function (s) { return !video.done[s] })[0]
+    video.updated = Date.now()
+    var next = pendingSteps(video)[0]
     if (next) {
       video.current = next
       if (!data.running) data.running = true
     } else {
       data.running = false
-      if (window.SRTXApp) window.SRTXApp.notice('Vídeo concluído em ' + human(total(video)) + '.', 'ok')
+      video.finished = Date.now()
+      if (window.SRTXApp) window.SRTXApp.notice('Vídeo concluído em ' + human(total(video)) + '. Está no histórico da aba Tempo.', 'ok')
     }
+    live.dirty = true
+    save()
+    render()
+  }
+
+  function pendingSteps(video) {
+    var index = data.steps.indexOf(video.current)
+    return data.steps.slice(index + 1).concat(data.steps.slice(0, index + 1))
+      .filter(function (s) { return !video.done[s] && !video.skipped[s] })
+  }
+
+  function toggleSkip(step) {
+    var video = videoFor(live.project)
+    if (!video) return
+    if (video.skipped[step]) {
+      delete video.skipped[step]
+      delete video.finished
+    } else {
+      video.skipped[step] = true
+      delete video.done[step]
+      if (video.current === step) {
+        var next = pendingSteps(video)[0]
+        if (next) video.current = next
+      }
+    }
+    video.updated = Date.now()
     live.dirty = true
     save()
     render()
@@ -419,6 +580,9 @@
     if (!video || !window.confirm('Zerar o tempo de “' + shortName(video.name) + '”?')) return
     video.steps = {}
     video.done = {}
+    video.skipped = {}
+    delete video.finished
+    video.updated = Date.now()
     video.current = data.steps[0]
     live.dirty = true
     save()
@@ -437,7 +601,6 @@
       if (tab) tab.click()
     })
     window.addEventListener('beforeunload', function () {
-      live.dirty = true
       save()
       stopWatcher()
     })

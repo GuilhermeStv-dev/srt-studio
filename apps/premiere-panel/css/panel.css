@@ -707,3 +707,22 @@ textarea {
 .timer-recent li span:last-child { font: 10.5px var(--mono); flex: none; }
 .timer-foot { display: flex; justify-content: space-between; }
 .timer-textarea { height: auto; padding: 6px 8px; resize: vertical; font: inherit; }
+.timer-step { grid-template-columns: 16px 1fr auto auto; }
+.timer-skip { opacity: 0; font-size: 10.5px; transition: opacity .12s; }
+.timer-step:hover .timer-skip, .timer-step.is-skipped .timer-skip { opacity: 1; }
+.timer-step.is-skipped { cursor: default; }
+.timer-step.is-skipped .timer-step-n { color: var(--text-3); text-decoration: line-through; }
+.timer-step.is-skipped .timer-step-check { color: var(--text-3); }
+@media (hover: none) { .timer-skip { opacity: 1; } }
+.timer-month { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 2px 2px; font-weight: 600; font-size: 11.5px; }
+.timer-month span { color: var(--text-3); font-weight: 400; font-size: 10.5px; }
+.timer-recent { margin-top: 2px; }
+.timer-recent li.timer-hist { display: block; padding: 0; border-bottom: 1px solid var(--line); }
+.timer-hist-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 2px; cursor: pointer; }
+.timer-hist-row:hover { color: var(--text); }
+.timer-hist-row span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.timer-hist-row span:last-child { font: 10.5px var(--mono); flex: none; }
+.timer-hist-detail { display: flex; flex-direction: column; gap: 1px; padding: 0 2px 6px 12px; }
+.timer-hist-detail div { display: flex; justify-content: space-between; color: var(--text-3); font-size: 10.5px; }
+.timer-hist-detail div span:last-child { font-family: var(--mono); }
+.timer-where { display: block; margin-top: 10px; color: var(--text-3); }
