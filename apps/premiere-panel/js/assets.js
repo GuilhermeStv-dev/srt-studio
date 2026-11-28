@@ -24,7 +24,7 @@
   var FAVORITES_KEY = 'srtx.assets.favorites'
   var MODE_KEY = 'srtx.assets.mode' // {pasta da categoria: 'tela' | 'adicao' | 'normal'}
   var OVERLAY_ADDED_KEY = 'srtx.assets.overlayRootAdded'
-  var MODES = [['normal', 'Normal'], ['tela', 'Overlay · Tela'], ['adicao', 'Overlay · Adição']]
+  var MODES = [['normal', 'Normal'], ['tela', 'Tela'], ['adicao', 'Adição']]
   var MEDIA = /\.(mov|mp4|m4v|mxf|webm|avi|mkv|png|jpe?g|gif|tiff?)$/i
   var STILL = /\.(png|jpe?g|gif|tiff?)$/i
   var TEMPLATE = /\.prproj$/i
@@ -851,20 +851,59 @@
     box.innerHTML = ''
     var hasFavorites = lib.categories.some(function (c) { return c.items.some(function (i) { return lib.favorites[i.file] }) })
     if (lib.category === FAVORITES && !hasFavorites) lib.category = ALL
-    var names = (hasFavorites ? [FAVORITES, ALL] : [ALL]).concat(lib.categories.map(function (c) { return c.name }))
-    names.forEach(function (name) {
-      var chip = document.createElement('button')
-      chip.type = 'button'
-      chip.className = 'chip-filter' + (name === lib.category && !lib.query ? ' is-on' : '')
-      chip.textContent = name
-      chip.addEventListener('click', function () {
+    // Menu lateral: Favoritos, Tudo e as categorias agrupadas pela pasta da biblioteca;
+    // "Money Numbers · Girowin" vira o grupo "Money Numbers" com "Girowin" embaixo.
+    var addItem = function (name, label, count, sub) {
+      var item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'side-item' + (sub ? ' is-sub' : '') + (name === lib.category && !lib.query ? ' is-on' : '')
+      item.title = name
+      var text = document.createElement('span')
+      text.textContent = label
+      item.appendChild(text)
+      if (count !== null) {
+        var n = document.createElement('span')
+        n.className = 'side-count'
+        n.textContent = count
+        item.appendChild(n)
+      }
+      item.addEventListener('click', function () {
         lib.category = name
         lib.group = null
         lib.query = ''
         $('asset-search').value = ''
         render()
+        $('body').scrollTop = 0
       })
-      box.appendChild(chip)
+      box.appendChild(item)
+    }
+    var addHead = function (cls, text) {
+      var head = document.createElement('div')
+      head.className = cls
+      head.textContent = text
+      box.appendChild(head)
+    }
+    if (hasFavorites) addItem(FAVORITES, '★ Favoritos', null, false)
+    addItem(ALL, 'Tudo', lib.categories.reduce(function (a, c) { return a + c.items.length }, 0), false)
+    var lastRoot = null
+    var lastGroup = null
+    lib.categories.forEach(function (c) {
+      if (c.root !== lastRoot) {
+        lastRoot = c.root
+        lastGroup = null
+        if (lib.roots.length > 1) addHead('side-head', cleanName(path.basename(c.root)))
+      }
+      var parts = c.name.split(' · ')
+      if (parts.length > 1) {
+        if (parts[0] !== lastGroup) {
+          lastGroup = parts[0]
+          addHead('side-group', parts[0])
+        }
+        addItem(c.name, parts.slice(1).join(' · '), c.items.length, true)
+      } else {
+        lastGroup = null
+        addItem(c.name, c.name, c.items.length, false)
+      }
     })
 
     var modeBox = $('asset-mode')
@@ -874,7 +913,7 @@
     if (selected) {
       var label = document.createElement('span')
       label.className = 'asset-mode-label'
-      label.textContent = 'Inserir como'
+      label.textContent = 'Inserir:'
       modeBox.appendChild(label)
       var current = categoryMode(selected)
       MODES.forEach(function (m) {

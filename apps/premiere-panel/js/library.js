@@ -119,6 +119,8 @@
       categories.sort(byName)
       if (categories.length) lib.sections.push({ name: group.name, categories: categories })
     })
+    // Efeitos sonoros primeiro (é o que mais se usa); o resto na ordem das pastas.
+    lib.sections.sort(function (a, b) { return (/sfx|efeito/i.test(b.name) ? 1 : 0) - (/sfx|efeito/i.test(a.name) ? 1 : 0) })
     if (!lib.sections.some(function (s) { return s.name === lib.section })) {
       lib.section = lib.sections.length ? lib.sections[0].name : null
       lib.category = ALL
@@ -140,19 +142,21 @@
   }
 
   function currentItems() {
-    var section = lib.sections.filter(function (s) { return s.name === lib.section })[0]
-    if (!section) return []
     var query = lib.query.trim().toLowerCase()
+    // Com busca, procura em todas as seções; sem busca, só na seção aberta no menu.
+    var sections = query ? lib.sections : lib.sections.filter(function (s) { return s.name === lib.section })
     var onlyFavorites = !query && lib.category === FAVORITES
     var items = []
-    section.categories.forEach(function (category) {
-      if (!query && !onlyFavorites && lib.category !== ALL && category.name !== lib.category) return
-      category.items.forEach(function (item) {
-        if (onlyFavorites && !lib.favorites[item.file]) return
-        var haystack = (category.name + ' ' + item.name).toLowerCase()
-        if (!query || query.split(/\s+/).every(function (part) { return haystack.indexOf(part) !== -1 })) {
-          items.push({ name: item.name, file: item.file, category: category.name })
-        }
+    sections.forEach(function (section) {
+      section.categories.forEach(function (category) {
+        if (!query && !onlyFavorites && lib.category !== ALL && category.name !== lib.category) return
+        category.items.forEach(function (item) {
+          if (onlyFavorites && !lib.favorites[item.file]) return
+          var haystack = (section.name + ' ' + category.name + ' ' + item.name).toLowerCase()
+          if (!query || query.split(/\s+/).every(function (part) { return haystack.indexOf(part) !== -1 })) {
+            items.push({ name: item.name, file: item.file, category: (query && lib.sections.length > 1 ? section.name + ' / ' : '') + category.name })
+          }
+        })
       })
     })
     return items
@@ -232,46 +236,51 @@
   }
 
   // ---------- Render ----------
-  function renderSections() {
-    var box = $('sound-section')
-    box.innerHTML = ''
-    box.hidden = lib.sections.length < 2
-    lib.sections.forEach(function (section) {
-      var button = document.createElement('button')
-      button.type = 'button'
-      button.textContent = section.name
-      button.classList.toggle('is-on', section.name === lib.section)
-      button.addEventListener('click', function () {
-        lib.section = section.name
-        lib.category = ALL
-        render()
-      })
-      box.appendChild(button)
-    })
-  }
+  // Menu lateral: cada seção (SFX, Music…) com Favoritos, Tudo e as categorias dela.
+  function renderSections() {}
 
   function renderCategories() {
     var box = $('sound-cats')
     box.innerHTML = ''
-    var section = lib.sections.filter(function (s) { return s.name === lib.section })[0]
-    if (!section) return
-    var hasFavorites = section.categories.some(function (c) {
-      return c.items.some(function (item) { return lib.favorites[item.file] })
-    })
-    if (lib.category === FAVORITES && !hasFavorites) lib.category = ALL
-    var names = hasFavorites ? [FAVORITES, ALL] : [ALL]
-    names.concat(section.categories.map(function (c) { return c.name })).forEach(function (name) {
-      var chip = document.createElement('button')
-      chip.type = 'button'
-      chip.className = 'chip-filter' + (name === lib.category && !lib.query ? ' is-on' : '')
-      chip.textContent = name
-      chip.addEventListener('click', function () {
-        lib.category = name
-        lib.query = ''
-        $('sound-search').value = ''
-        render()
+    lib.sections.forEach(function (section) {
+      if (lib.sections.length > 1) {
+        var head = document.createElement('div')
+        head.className = 'side-head'
+        head.textContent = section.name
+        box.appendChild(head)
+      }
+      var hasFavorites = section.categories.some(function (c) {
+        return c.items.some(function (item) { return lib.favorites[item.file] })
       })
-      box.appendChild(chip)
+      if (section.name === lib.section && lib.category === FAVORITES && !hasFavorites) lib.category = ALL
+      var total = section.categories.reduce(function (a, c) { return a + c.items.length }, 0)
+      var entries = (hasFavorites ? [[FAVORITES, '★ Favoritos', null]] : [])
+        .concat([[ALL, 'Tudo', total]])
+        .concat(section.categories.map(function (c) { return [c.name, c.name, c.items.length] }))
+      entries.forEach(function (entry) {
+        var item = document.createElement('button')
+        item.type = 'button'
+        item.className = 'side-item' + (section.name === lib.section && entry[0] === lib.category && !lib.query ? ' is-on' : '')
+        item.title = section.name + ' / ' + entry[1]
+        var text = document.createElement('span')
+        text.textContent = entry[1]
+        item.appendChild(text)
+        if (entry[2] !== null) {
+          var n = document.createElement('span')
+          n.className = 'side-count'
+          n.textContent = entry[2]
+          item.appendChild(n)
+        }
+        item.addEventListener('click', function () {
+          lib.section = section.name
+          lib.category = entry[0]
+          lib.query = ''
+          $('sound-search').value = ''
+          render()
+          $('body').scrollTop = 0
+        })
+        box.appendChild(item)
+      })
     })
   }
 

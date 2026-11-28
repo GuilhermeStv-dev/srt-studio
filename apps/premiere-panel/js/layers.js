@@ -259,6 +259,7 @@
   }
 
   function openVideoForm() {
+    showPane('atalhos')
     video.clients = listClients()
     video.open = true
     var select = $('video-client')
@@ -444,7 +445,19 @@
     render()
   }
 
+  function showPane(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('#layer-side .side-item'), function (b) {
+      b.classList.toggle('is-on', b.dataset.pane === name)
+    })
+    Array.prototype.forEach.call(document.querySelectorAll('.layer-pane'), function (pane) {
+      pane.hidden = pane.dataset.pane !== name
+    })
+  }
+
   function bind() {
+    Array.prototype.forEach.call(document.querySelectorAll('#layer-side .side-item'), function (b) {
+      b.addEventListener('click', function () { showPane(b.dataset.pane) })
+    })
     $('layer-save').addEventListener('click', function () {
       state.saving = true
       render()
