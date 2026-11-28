@@ -11,7 +11,7 @@
     <header class="top">
       <img class="mark" src="icons/srtx-48.png" alt="" aria-hidden="true" />
       <span class="brand" title="Painel SRTX">SRTX</span>
-      <span class="build" id="build">b7</span>
+      <span class="build" id="build">b15</span>
       <button class="seq" id="seq" type="button" title="Atualizar sequência ativa">
         <i class="dot" id="seq-dot"></i>
         <span class="seq-name" id="seq-name">Procurando sequência…</span>
@@ -23,8 +23,14 @@
       <button class="tab is-active" data-tab="audio" type="button" role="tab"><i class="tn">1</i>Transcrição</button>
       <button class="tab" data-tab="texto" type="button" role="tab" hidden><i class="tn">2</i>Texto</button>
       <button class="tab" data-tab="legendas" type="button" role="tab" hidden><i class="tn">3</i>Legendas</button>
-      <button class="tab tab-sound" data-tab="som" type="button" role="tab">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V3.5l7-1.5V10.5" /><circle cx="4.5" cy="12" r="1.8" /><circle cx="11.5" cy="10.5" r="1.8" /></svg>Som
+      <button class="tab tab-sound tab-layers" data-tab="camadas" type="button" role="tab" title="Camadas: ajuste, Transformar, marca d'água">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l5.6 3.1L8 8.4 2.4 5.3z" /><path d="M2.4 8.2L8 11.3l5.6-3.1" /><path d="M2.4 11L8 14.1l5.6-3.1" /></svg><span class="tab-label">Camadas</span>
+      </button>
+      <button class="tab tab-sound tab-assets" data-tab="biblioteca" type="button" role="tab" title="Biblioteca de animações">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" /><path d="M11.25 9.25v4M9.25 11.25h4" /></svg><span class="tab-label">Biblioteca</span>
+      </button>
+      <button class="tab tab-sound" data-tab="som" type="button" role="tab" title="Sons">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V3.5l7-1.5V10.5" /><circle cx="4.5" cy="12" r="1.8" /><circle cx="11.5" cy="10.5" r="1.8" /></svg><span class="tab-label">Som</span>
       </button>
     </nav>
 
@@ -111,6 +117,94 @@
         <ol class="cues" id="cues"></ol>
       </section>
 
+      <section class="view layers" data-view="camadas" hidden>
+        <p class="hint">Selecione os clipes na timeline (ou marque In e Out) e clique. A camada entra do tamanho da seleção, na trilha livre acima de tudo naquele trecho.</p>
+        <div class="layer-grid" id="layer-main"></div>
+        <h3 class="layer-head">Minhas camadas</h3>
+        <div class="layer-list" id="layer-custom"></div>
+        <button type="button" class="link layer-save" id="layer-save">+ Salvar seleção como camada</button>
+        <div class="card asset-panel" id="layer-save-form" hidden>
+          <small>Selecione na timeline o que vai virar camada (ex.: um texto com a posição certa). Ela é aplicada sempre esticada do tamanho da seleção.</small>
+          <input type="text" id="layer-save-name" class="text-input" placeholder="Nome da camada" />
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="layer-save-cancel">Cancelar</button>
+            <button type="button" class="chip" id="layer-save-ok">Guardar</button>
+          </div>
+        </div>
+        <h3 class="layer-head">Atalhos</h3>
+        <div class="card asset-panel" id="video-form" hidden>
+          <h3>Novo vídeo</h3>
+          <label class="field">
+            <span>Cliente</span>
+            <select id="video-client"></select>
+          </label>
+          <label class="field">
+            <span>Nome do vídeo</span>
+            <input type="text" id="video-name" class="text-input" placeholder="Ex.: NVB-DES-2811-054 Remera roja" />
+          </label>
+          <small id="video-preview"></small>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="video-cancel">Cancelar</button>
+            <button type="button" class="chip" id="video-ok">Criar e abrir</button>
+          </div>
+        </div>
+        <div class="layer-list" id="layer-tools"></div>
+      </section>
+
+      <section class="view sound assets" data-view="biblioteca" hidden>
+        <div class="sound-head">
+          <label class="search">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+            <input id="asset-search" type="search" placeholder="Buscar animação… (ex.: 200mil, Juan)" spellcheck="false" />
+          </label>
+          <div class="chips" id="asset-cats"></div>
+          <div class="chips" id="asset-groups" hidden></div>
+        </div>
+
+        <div class="card asset-panel" id="asset-manage" hidden>
+          <h3>Pastas da biblioteca</h3>
+          <small>Cada pasta dentro destas vira uma categoria. Se tiver “Uploads” dentro, só ele é lido.</small>
+          <ul class="asset-roots" id="asset-roots"></ul>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="asset-root-add">Adicionar pasta…</button>
+            <button type="button" class="ghost small" id="asset-rescan">Ler de novo</button>
+          </div>
+        </div>
+
+        <div class="card asset-panel" id="asset-adding" hidden>
+          <h3>Guardar na biblioteca</h3>
+          <small id="asset-adding-title"></small>
+          <label class="field" id="asset-sel-name-row" hidden>
+            <span>Nome do modelo</span>
+            <input type="text" id="asset-sel-name" class="text-input" placeholder="Ex.: Correto + som" />
+          </label>
+          <label class="field">
+            <span>Categoria</span>
+            <select id="asset-add-cat"></select>
+          </label>
+          <input type="text" id="asset-new-cat" class="text-input" placeholder="Nome da categoria nova" hidden />
+          <small id="asset-adding-hint">O arquivo é copiado para a pasta da categoria. Nada é sobrescrito.</small>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="asset-add-cancel">Cancelar</button>
+            <button type="button" class="chip" id="asset-add-save">Guardar</button>
+          </div>
+        </div>
+
+        <ol class="asset-grid" id="asset-grid"></ol>
+        <div class="sound-empty" id="asset-empty" hidden></div>
+        <div class="sound-foot">
+          <label class="field inline">
+            <span>Trilha</span>
+            <select id="asset-track"></select>
+          </label>
+          <span class="asset-foot-actions">
+            <button type="button" class="link" id="asset-save-sel" title="Guardar os clipes selecionados na timeline (com efeitos e áudio) como modelo">Salvar seleção</button>
+            <button type="button" class="link" id="asset-add" title="Guardar um arquivo de animação na biblioteca">+ Arquivo</button>
+            <button type="button" class="link" id="asset-folders" title="Escolher as pastas da biblioteca">Pastas…</button>
+          </span>
+        </div>
+      </section>
+
       <section class="view sound" data-view="som" hidden>
         <div class="sound-head">
           <label class="search">
@@ -120,6 +214,24 @@
           <div class="segmented" id="sound-section" role="radiogroup" aria-label="Tipo"></div>
           <div class="chips" id="sound-cats"></div>
         </div>
+        <div class="card asset-panel" id="sound-save-form" hidden>
+          <h3>Guardar som da timeline</h3>
+          <small id="sound-save-info">Selecione na timeline um som cortado (só o trecho bom) ou vários sons juntos.</small>
+          <label class="field">
+            <span>Nome</span>
+            <input type="text" id="sound-save-name" class="text-input" placeholder="Ex.: Glitch curto, Combo dinheiro" />
+          </label>
+          <label class="field">
+            <span>Categoria</span>
+            <select id="sound-save-cat"></select>
+          </label>
+          <input type="text" id="sound-save-newcat" class="text-input" placeholder="Nome da categoria nova" hidden />
+          <small>Vira um arquivo .wav na sua biblioteca: só o trecho usado, cada som no tempo e no volume da timeline.</small>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="sound-save-cancel">Cancelar</button>
+            <button type="button" class="chip" id="sound-save-ok">Guardar</button>
+          </div>
+        </div>
         <ol class="sounds" id="sound-list"></ol>
         <div class="sound-empty" id="sound-empty" hidden></div>
         <div class="sound-foot">
@@ -127,7 +239,10 @@
             <span>Trilha</span>
             <select id="sound-track"></select>
           </label>
-          <button type="button" class="link" id="sound-folder" title="Escolher a pasta da biblioteca">Pasta…</button>
+          <span class="asset-foot-actions">
+            <button type="button" class="link" id="sound-save" title="Guardar os sons selecionados na timeline (trecho cortado ou vários juntos)">Salvar da timeline</button>
+            <button type="button" class="link" id="sound-folder" title="Escolher a pasta da biblioteca">Pasta…</button>
+          </span>
         </div>
       </section>
 
@@ -150,6 +265,8 @@
   <script src="js/cep.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/library.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/layers.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -66,8 +66,10 @@
       var saved = localStorage.getItem(ROOT_KEY)
       if (saved) return saved
     } catch (error) {}
-    if (!fs || !process.env.APPDATA) return ''
-    var config = readJson(path.join(process.env.APPDATA, 'SRTX', 'sound-library.json'))
+    var appData = process.env.APPDATA ||
+      (process.platform === 'darwin' ? path.join(host.nodeRequire('os').homedir(), 'Library', 'Application Support') : '')
+    if (!fs || !appData) return ''
+    var config = readJson(path.join(appData, 'SRTX', 'sound-library.json'))
     return config && config.root ? config.root : ''
   }
 
@@ -157,7 +159,7 @@
   }
 
   function fileUrl(file) {
-    return 'file:///' + file.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
+    return 'file:///' + file.replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
   }
 
   function formatDuration(seconds) {
@@ -391,6 +393,134 @@
     host.evalHost('srtx_audioTrackCount').then(function (result) { fill(result.count) }).catch(function () { fill(0) })
   }
 
+  // ---------- Salvar som da timeline ----------
+  var saving = { open: false, busy: false }
+
+  function sectionDir(section) {
+    // Biblioteca sem subpastas vira uma seção "Sons" na própria raiz.
+    var direct = path.join(lib.root, section.name)
+    return fs.existsSync(direct) ? direct : lib.root
+  }
+
+  function categoryDir(section, category) {
+    var dir = sectionDir(section)
+    return category === 'Outros' && !fs.existsSync(path.join(dir, 'Outros')) ? dir : path.join(dir, category)
+  }
+
+  function openSave() {
+    if (!host.available) return notify('Abra o painel dentro do Premiere para guardar sons.', 'error')
+    if (!lib.root) return notify('Escolha primeiro a pasta da biblioteca em “Pasta…”.', 'error')
+    saving.open = true
+    renderSave()
+    var select = $('sound-save-cat')
+    select.innerHTML = ''
+    lib.sections.forEach(function (section) {
+      section.categories.forEach(function (category) {
+        var option = document.createElement('option')
+        option.value = JSON.stringify([section.name, category.name])
+        option.textContent = (lib.sections.length > 1 ? section.name + ' / ' : '') + category.name
+        select.appendChild(option)
+      })
+    })
+    var fresh = document.createElement('option')
+    fresh.value = '__new__'
+    fresh.textContent = 'Nova categoria' + (lib.section ? ' em ' + lib.section : '') + '…'
+    select.appendChild(fresh)
+    var current = lib.category !== ALL && lib.category !== FAVORITES ? JSON.stringify([lib.section, lib.category]) : ''
+    var hasCurrent = Array.prototype.some.call(select.options, function (o) { return o.value === current })
+    select.value = hasCurrent ? current : (select.options[0] ? select.options[0].value : '__new__')
+    $('sound-save-newcat').hidden = select.value !== '__new__'
+    $('sound-save-name').value = ''
+    $('sound-save-info').textContent = 'Selecione na timeline um som cortado (só o trecho bom) ou vários sons juntos.'
+    host.evalHost('srtx_captureAudio').then(function (r) {
+      var total = 0
+      var first = Infinity
+      r.clips.forEach(function (c) { first = Math.min(first, c.start); total = Math.max(total, c.start + c.duration) })
+      $('sound-save-info').textContent = r.clips.length === 1
+        ? 'Trecho de “' + r.clips[0].name + '”: ' + formatDuration(r.clips[0].duration) + '.'
+        : r.clips.length + ' sons juntos, ' + formatDuration(total - first) + ' no total.'
+      if (!$('sound-save-name').value) $('sound-save-name').value = r.clips.length === 1 ? r.clips[0].name.replace(/\.[^.]+$/, '') + ' (trecho)' : ''
+    }).catch(function (error) {
+      $('sound-save-info').textContent = error.message
+    })
+    $('sound-save-name').focus()
+  }
+
+  function renderSave() {
+    $('sound-save-form').hidden = !saving.open
+    $('sound-save').hidden = saving.open
+    $('sound-save-ok').disabled = saving.busy
+  }
+
+  function freeFile(dir, base, ext) {
+    var file = path.join(dir, base + ext)
+    for (var n = 2; fs.existsSync(file); n++) file = path.join(dir, base + ' (' + n + ')' + ext)
+    return file
+  }
+
+  // Monta o arquivo com o ffmpeg: cada clipe cortado no trecho usado, no volume dele,
+  // atrasado até a posição relativa na timeline e misturado sem normalizar.
+  function renderSound(clips, out) {
+    var ffmpeg = window.SRTXAssets && window.SRTXAssets.ffmpegPath()
+    if (!ffmpeg) return Promise.reject(new Error('Precisa do ffmpeg instalado para guardar sons.'))
+    var first = Infinity
+    clips.forEach(function (c) { first = Math.min(first, c.start) })
+    var args = ['-hide_banner', '-v', 'error', '-y']
+    var chains = []
+    clips.forEach(function (c, i) {
+      args.push('-ss', c.sourceIn.toFixed(4), '-t', c.duration.toFixed(4), '-i', c.media)
+      var delay = Math.max(0, Math.round((c.start - first) * 1000))
+      chains.push('[' + i + ':a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=' + c.db.toFixed(2) + 'dB,adelay=' + delay + ':all=1[a' + i + ']')
+    })
+    var labels = clips.map(function (c, i) { return '[a' + i + ']' }).join('')
+    var graph = chains.join(';') + ';' + labels + (clips.length > 1 ? 'amix=inputs=' + clips.length + ':normalize=0:duration=longest' : 'anull') + '[out]'
+    args.push('-filter_complex', graph, '-map', '[out]', '-c:a', 'pcm_s16le', '-ar', '48000', out)
+    var childProcess = host.nodeRequire('child_process')
+    return new Promise(function (resolve, reject) {
+      childProcess.execFile(ffmpeg, args, { timeout: 120000, maxBuffer: 4 * 1024 * 1024 }, function (error, stdout, stderr) {
+        if (error || !fs.existsSync(out)) return reject(new Error('O ffmpeg não conseguiu gerar o som: ' + String(stderr || (error && error.message) || '').slice(0, 200)))
+        resolve(out)
+      })
+    })
+  }
+
+  function saveSound() {
+    if (saving.busy) return
+    var name = String($('sound-save-name').value).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!name) return notify('Dê um nome para o som.', 'error')
+    var choice = $('sound-save-cat').value
+    var dir
+    if (choice === '__new__') {
+      var cat = String($('sound-save-newcat').value).replace(/[\\/:*?"<>|]/g, '').trim()
+      if (!cat) return notify('Dê um nome para a categoria nova.', 'error')
+      var section = lib.sections.filter(function (s) { return s.name === lib.section })[0]
+      dir = section ? path.join(sectionDir(section), cat) : path.join(lib.root, cat)
+    } else {
+      var pair = JSON.parse(choice)
+      var sec = lib.sections.filter(function (s) { return s.name === pair[0] })[0]
+      if (!sec) return notify('Categoria não encontrada.', 'error')
+      dir = categoryDir(sec, pair[1])
+    }
+    saving.busy = true
+    renderSave()
+    notify('Gerando o som…', 'ok')
+    host.evalHost('srtx_captureAudio').then(function (r) {
+      try { fs.mkdirSync(dir, { recursive: true }) } catch (error) {}
+      return renderSound(r.clips, freeFile(dir, name, '.wav')).then(function (file) {
+        saving.open = false
+        scan()
+        render()
+        var skipped = r.skipped && r.skipped.length ? ' Ficaram de fora: ' + r.skipped.join(', ') + '.' : ''
+        notify('“' + path.basename(file) + '” guardado na biblioteca.' + skipped, skipped ? 'error' : 'ok')
+      })
+    }).catch(function (error) {
+      notify(error.message, 'error')
+    }).then(function () {
+      saving.busy = false
+      renderSave()
+    })
+  }
+
   function chooseFolder() {
     var cepFs = window.cep && window.cep.fs
     if (!cepFs || !cepFs.showOpenDialogEx) return notify('Abra o painel dentro do Premiere para escolher a pasta.', 'error')
@@ -429,6 +559,14 @@
       try { localStorage.setItem(TRACK_KEY, this.value) } catch (error) {}
     })
     $('sound-folder').addEventListener('click', chooseFolder)
+    $('sound-save').addEventListener('click', openSave)
+    $('sound-save-cancel').addEventListener('click', function () { saving.open = false; renderSave() })
+    $('sound-save-ok').addEventListener('click', saveSound)
+    $('sound-save-name').addEventListener('keydown', function (event) { if (event.key === 'Enter') saveSound() })
+    $('sound-save-cat').addEventListener('change', function () {
+      $('sound-save-newcat').hidden = this.value !== '__new__'
+      if (this.value === '__new__') $('sound-save-newcat').focus()
+    })
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && lib.playing) {
         stop()

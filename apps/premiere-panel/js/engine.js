@@ -18,6 +18,13 @@
     }
   }
 
+  // %APPDATA% no Windows; ~/Library/Application Support no Mac.
+  function userDataDir() {
+    if (process.env.APPDATA) return process.env.APPDATA
+    if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support')
+    return ''
+  }
+
   function compareVersions(a, b) {
     var left = a.split('.').map(Number)
     var right = b.split('.').map(Number)
@@ -39,10 +46,18 @@
       var real = extension
       try { real = fs.realpathSync(extension) } catch (error) {}
       var repo = path.resolve(real, '..', '..')
-      var python = path.join(repo, '.venv', 'Scripts', 'python.exe')
+      var python = process.platform === 'win32'
+        ? path.join(repo, '.venv', 'Scripts', 'python.exe')
+        : path.join(repo, '.venv', 'bin', 'python')
       if (exists(python) && exists(path.join(repo, 'engine', 'cli.py'))) {
         return { command: python, prefix: ['-X', 'utf8', '-m', 'engine.cli'], cwd: repo, label: 'repositório' }
       }
+    }
+
+    if (process.platform === 'darwin') {
+      var macEngine = '/Applications/SRTX.app/Contents/Resources/srt-studio-engine/srt-studio-engine'
+      if (exists(macEngine)) return { command: macEngine, prefix: [], cwd: path.dirname(macEngine), label: 'SRTX.app' }
+      return null
     }
 
     var installRoot = path.join(process.env.LOCALAPPDATA || '', 'SRTX')
@@ -157,10 +172,16 @@
   }
 
   function audioPreset(appPath) {
-    var dir = path.join(appPath || '', 'Settings', 'EncoderPresets')
+    // No Mac, app.path pode apontar para o .app ou para Contents/.
+    var dirs = [
+      path.join(appPath || '', 'Settings', 'EncoderPresets'),
+      path.join(appPath || '', 'Contents', 'Settings', 'EncoderPresets')
+    ]
     var options = ['WAV_Mono_16bit_16kHz.epr', 'Wave48mono16.epr']
-    for (var i = 0; i < options.length; i++) {
-      if (exists(path.join(dir, options[i]))) return path.join(dir, options[i])
+    for (var d = 0; d < dirs.length; d++) {
+      for (var i = 0; i < options.length; i++) {
+        if (exists(path.join(dirs[d], options[i]))) return path.join(dirs[d], options[i])
+      }
     }
     return null
   }
@@ -194,8 +215,9 @@
   // Modelos .mogrt da pasta "Local Templates" do Premiere (onde o Export as Motion
   // Graphics Template salva por padrão). Os mais recentes primeiro (D-028).
   function listMogrts() {
-    if (!fs || !process.env.APPDATA) return []
-    var root = path.join(process.env.APPDATA, 'Adobe', 'Common', 'Motion Graphics Templates')
+    var appData = userDataDir()
+    if (!fs || !appData) return []
+    var root = path.join(appData, 'Adobe', 'Common', 'Motion Graphics Templates')
     var found = []
     var walk = function (dir, depth) {
       var entries

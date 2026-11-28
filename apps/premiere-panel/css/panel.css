@@ -514,3 +514,144 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* Aba Biblioteca (animações e vídeos prontos) */
+.tab-layers { margin-left: auto; }
+.tab-layers + .tab-sound, .tab-assets + .tab-sound { margin-left: 0; }
+.tab-layers svg, .tab-assets svg rect { fill: none; }
+.tab-layers.is-active svg { stroke: var(--accent); }
+.tab-assets svg rect { fill: none; }
+.tab-assets.is-active svg { stroke: var(--accent); }
+@media (max-width: 400px) {
+  .tab-sound .tab-label { display: none; }
+  .tab-sound { padding: 0 8px; }
+}
+.chip-filter.small { height: 21px; padding: 0 8px; font-size: 10.5px; font-weight: 500; }
+.asset-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+.asset-card { min-width: 0; display: flex; flex-direction: column; gap: 3px; cursor: default; }
+.asset-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  /* Xadrez discreto para mostrar a transparência dos .mov com alpha. */
+  background-color: #1b1b1b;
+  background-image:
+    linear-gradient(45deg, #222 25%, transparent 25%, transparent 75%, #222 75%),
+    linear-gradient(45deg, #222 25%, transparent 25%, transparent 75%, #222 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 6px 6px;
+}
+.asset-card:hover .asset-thumb { border-color: var(--accent-line); }
+.asset-frame { max-width: 100%; max-height: 100%; background-repeat: no-repeat; }
+.asset-ph {
+  position: absolute;
+  color: var(--text-3);
+  font: 600 10px var(--mono);
+  letter-spacing: .04em;
+  pointer-events: none;
+}
+.asset-card:not(.is-loading):not(.no-thumb) .asset-ph { display: none; }
+.asset-card.is-loading .asset-ph { animation: asset-pulse 1.2s ease-in-out infinite; }
+@keyframes asset-pulse { 50% { opacity: .35; } }
+.asset-len {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, .6);
+  color: var(--text-2);
+  font: 9.5px var(--mono);
+}
+.asset-len:empty { display: none; }
+.asset-add, .asset-star {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 0;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.asset-add {
+  right: 5px;
+  bottom: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+.asset-add svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.asset-star { top: 4px; right: 4px; width: 22px; height: 22px; background: transparent; color: #fff; }
+.asset-star svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .8)); }
+.asset-star.is-on { opacity: 1; color: #f5c451; }
+.asset-star.is-on svg { fill: currentColor; }
+.asset-card:hover .asset-add, .asset-card:hover .asset-star, .asset-add:focus-visible, .asset-star:focus-visible { opacity: 1; }
+@media (hover: none) { .asset-add, .asset-star { opacity: 1; } }
+.asset-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; padding: 0 2px; }
+.asset-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-3); font-size: 10px; padding: 0 2px; margin-top: -2px; }
+.asset-panel { gap: 8px; }
+.asset-panel-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.asset-roots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.asset-roots li { display: flex; align-items: center; gap: 6px; }
+.asset-root-path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--text-2); font: 10.5px var(--mono); }
+.asset-root-none { color: var(--text-3); }
+.text-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  outline: none;
+  user-select: text;
+}
+.text-input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.asset-foot-actions { display: flex; gap: 10px; }
+.asset-card.is-template .asset-ph { color: var(--mark-fg); letter-spacing: .08em; }
+.asset-card.is-template .asset-thumb { border-color: var(--accent-line); background-color: var(--mark-bg); background-image: none; }
+.asset-card.is-template.no-thumb .asset-ph, .asset-card.is-template .asset-ph { display: block; }
+.asset-card.is-template:not(.no-thumb) .asset-frame[style*="background-image"] ~ .asset-ph { display: none; }
+
+/* Aba Camadas */
+.layers { gap: 10px; }
+.layer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.layer-list { display: flex; flex-direction: column; gap: 6px; }
+.layer-head { margin: 4px 2px 0; color: var(--text-2); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.layer-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+  text-align: left;
+}
+.layer-btn:hover:not(:disabled) { border-color: var(--accent-line); background: var(--surface-2); }
+.layer-btn:disabled { opacity: .5; cursor: default; }
+.layer-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--text-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.layer-btn.is-primary { flex-direction: column; align-items: flex-start; min-height: 74px; }
+.layer-btn.is-primary svg { stroke: var(--accent); }
+.layer-btn.is-setup { border-style: dashed; }
+.layer-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.layer-title { font-weight: 600; }
+.layer-sub { color: var(--text-3); font-size: 10.5px; }
+.layer-item { position: relative; }
+.layer-actions { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); display: flex; gap: 8px; opacity: 0; transition: opacity .12s; }
+.layer-item:hover .layer-actions, .layer-actions:focus-within { opacity: 1; }
+@media (hover: none) { .layer-actions { opacity: 1; } }
+.layer-save { align-self: flex-start; }
+#video-preview { white-space: pre-line; color: var(--text-2); }
