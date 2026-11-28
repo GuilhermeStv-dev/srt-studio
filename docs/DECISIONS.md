@@ -457,3 +457,13 @@ Revogada em 19/11/2026 pela medição do vídeo inteiro (`scripts/benchmark_sync
 - **"Não faço"** por etapa em cada vídeo: a etapa pulada sai do total, das médias e do "Concluir etapa".
 - **Histórico** na própria aba: média por vídeo, média de cada etapa (só vídeos que fizeram), vídeos agrupados por mês (concluídos com ✓), clique abre o tempo de cada etapa. Chip no topo do painel mostra etapa e tempo em qualquer aba.
 - Limite: só conta com o painel SRTX aberto no Premiere.
+
+## D-034 — Biblioteca: "Inserir como overlay" e marcas separadas
+
+**Status:** pedida pelo usuário em 28/11/2026 (overlays do curso Box do Editor). Testada no Mac com os VHS.
+
+- **Pasta:** `OneDrive/Videos/13. Overlays/<N. Módulo>` (criada com os 9 módulos do curso). Entra sozinha na Biblioteca uma vez (qualquer pasta de Vídeos com "overlay" no nome).
+- **Modo por categoria** ("Inserir como": Normal | Overlay · Tela | Overlay · Adição), guardado no painel; pastas com "overlay" no caminho começam em Tela. Overlay entra do tamanho da seleção (ou In/Out; sem nada, na agulha com a duração do arquivo), na primeira trilha livre acima de tudo no trecho (e com a trilha de áudio de mesmo número livre, se o arquivo tem som), com o modo de mesclagem aplicado e escalado para cobrir o quadro (`max(quadro/arquivo)`, ex.: 1920x1080 em 1080x1920 → 177,8%).
+- **Modo de mesclagem por script:** propriedade 1 do componente `AE.ADBE Opacity`; valores 0–27 em ordem alfabética dos nomes em inglês (conferido na interface: 14 = Subexposição linear/Adição, 18 = Normal, 22 = Tela).
+- **Marcas separadas:** quando todos os itens de uma categoria estão em subpastas e há 2 ou mais, cada subpasta vira categoria própria ("Money Numbers · Girowin", "· Nuevabet", "· Vodebet"). Categorias ordenadas por pasta da biblioteca e, dentro dela, pela numeração.
+- Miniaturas guardam também o tamanho original do arquivo (cache v4).

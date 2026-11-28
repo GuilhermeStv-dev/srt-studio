@@ -22,6 +22,9 @@
   var ROOTS_KEY = 'srtx.assets.roots'
   var TRACK_KEY = 'srtx.assets.track'
   var FAVORITES_KEY = 'srtx.assets.favorites'
+  var MODE_KEY = 'srtx.assets.mode' // {pasta da categoria: 'tela' | 'adicao' | 'normal'}
+  var OVERLAY_ADDED_KEY = 'srtx.assets.overlayRootAdded'
+  var MODES = [['normal', 'Normal'], ['tela', 'Overlay · Tela'], ['adicao', 'Overlay · Adição']]
   var MEDIA = /\.(mov|mp4|m4v|mxf|webm|avi|mkv|png|jpe?g|gif|tiff?)$/i
   var STILL = /\.(png|jpe?g|gif|tiff?)$/i
   var TEMPLATE = /\.prproj$/i
@@ -172,7 +175,29 @@
           items.sort(byName)
           var groups = []
           items.forEach(function (item) { if (item.group && groups.indexOf(item.group) === -1) groups.push(item.group) })
-          categories.push({ name: cleanName(entry.name), order: entry.name, dir: full, mediaDir: mediaDirFor(full), root: root, groups: groups.sort(), items: items })
+          var media = mediaDirFor(full)
+          // Pasta dividida por marca (ex.: Money Numbers/Uploads/Girowin, Nuevabet…): cada
+          // subpasta vira uma categoria própria, "Money Numbers · Girowin".
+          if (groups.length >= 2 && items.every(function (item) { return item.group })) {
+            groups.sort().forEach(function (group) {
+              var own = items.filter(function (item) { return item.group === group })
+              var top = path.relative(media, own[0].file).split(path.sep)[0]
+              categories.push({
+                name: cleanName(entry.name) + ' · ' + group.split(' / ')[0],
+                order: entry.name + ' ' + group,
+                dir: path.join(media, top),
+                mediaDir: path.join(media, top),
+                root: root,
+                groups: [],
+                items: own.map(function (item) {
+                  var rest = item.group.split(' / ').slice(1).join(' / ')
+                  return { name: item.name, file: item.file, group: rest, template: item.template }
+                })
+              })
+            })
+            return
+          }
+          categories.push({ name: cleanName(entry.name), order: entry.name, dir: full, mediaDir: media, root: root, groups: groups.sort(), items: items })
         } else if (MEDIA.test(entry.name)) {
           loose.push({ name: entry.name.replace(/\.[^.]+$/, ''), file: full, group: '' })
         }
@@ -180,7 +205,13 @@
       if (loose.length) categories.push({ name: path.basename(root), order: '~' + root, dir: root, mediaDir: root, root: root, groups: [], items: loose.sort(byName) })
     })
     // Mantém a ordem numérica das pastas (1. Money Numbers, 2. Clubs, …).
-    categories.sort(function (a, b) { return a.order.localeCompare(b.order, undefined, { numeric: true }) })
+    // Agrupa por pasta da biblioteca (na ordem em que foram adicionadas) e, dentro de
+    // cada uma, segue a numeração das pastas.
+    categories.sort(function (a, b) {
+      var ra = lib.roots.indexOf(a.root)
+      var rb = lib.roots.indexOf(b.root)
+      return ra !== rb ? ra - rb : a.order.localeCompare(b.order, undefined, { numeric: true })
+    })
     // Nomes repetidos entre pastas diferentes ganham o nome da pasta-raiz.
     var seen = {}
     categories.forEach(function (c) { seen[c.name] = (seen[c.name] || 0) + 1 })
@@ -190,6 +221,42 @@
       lib.category = ALL
       lib.group = null
     }
+  }
+
+  function loadModes() {
+    try { return JSON.parse(localStorage.getItem(MODE_KEY) || '{}') } catch (error) { return {} }
+  }
+
+  // Modo de inserção da categoria: escolhido pelo usuário ou, em pastas com
+  // "overlay" no caminho, Tela por padrão.
+  function categoryMode(category) {
+    if (!category) return 'normal'
+    var modes = loadModes()
+    if (modes[category.dir]) return modes[category.dir]
+    return /overlay/i.test(category.root + '/' + category.dir) ? 'tela' : 'normal'
+  }
+
+  function setCategoryMode(category, mode) {
+    var modes = loadModes()
+    modes[category.dir] = mode
+    try { localStorage.setItem(MODE_KEY, JSON.stringify(modes)) } catch (error) {}
+  }
+
+  // Pasta de overlays em Vídeos (ex.: "13. Overlays") entra na biblioteca uma vez, sozinha.
+  function addOverlayRoot() {
+    try { if (localStorage.getItem(OVERLAY_ADDED_KEY)) return } catch (error) {}
+    var found = null
+    defaultRoots().forEach(function (aeRoot) {
+      var videos = path.dirname(path.dirname(aeRoot))
+      listDir(videos).forEach(function (e) {
+        if (!found && e.isDirectory() && /overlay/i.test(e.name)) found = path.join(videos, e.name)
+      })
+    })
+    if (found && lib.roots.indexOf(found) === -1) {
+      lib.roots.push(found)
+      saveRoots()
+    }
+    try { localStorage.setItem(OVERLAY_ADDED_KEY, '1') } catch (error) {}
   }
 
   function findCategory(name) {
@@ -259,7 +326,7 @@
   function keyFor(file) {
     var stat
     try { stat = fs.statSync(file) } catch (error) { return null }
-    return crypto.createHash('sha1').update('v3|' + file + '|' + stat.size + '|' + Math.round(stat.mtimeMs)).digest('hex')
+    return crypto.createHash('sha1').update('v4|' + file + '|' + stat.size + '|' + Math.round(stat.mtimeMs)).digest('hex')
   }
 
   function pngSize(file) {
@@ -375,6 +442,8 @@
           duration: still ? 0 : info.duration,
           width: box ? box.w : info.width,
           height: box ? box.h : info.height,
+          srcWidth: info.width,
+          srcHeight: info.height,
           audio: info.audio,
           frames: frames,
           sprite: !result.error && exists(out) ? sprite : null
@@ -598,6 +667,8 @@
   function insert(item) {
     if (!host.available) return notify('Demonstração: no Premiere, o arquivo entra na agulha da timeline.', 'ok')
     if (item.template) return insertTemplate(item)
+    var mode = categoryMode(findCategory(item.category))
+    if (mode === 'tela' || mode === 'adicao') return insertOverlay(item, mode)
     var track = Number($('asset-track').value)
     var ready = lib.meta[item.file] ? Promise.resolve(lib.meta[item.file]) : buildMeta(item.file)
     ready.then(function (meta) {
@@ -605,6 +676,20 @@
       return host.evalHost('srtx_insertAsset', [item.file, track, meta.duration || 0, !!meta.audio])
     }).then(function (result) {
       notify('“' + item.name + '” inserido em V' + result.track + (result.created ? ' (trilha nova)' : '') + '.', 'ok')
+    }).catch(function (error) {
+      notify(error.message, 'error')
+    })
+  }
+
+  function insertOverlay(item, mode) {
+    var ready = lib.meta[item.file] ? Promise.resolve(lib.meta[item.file]) : buildMeta(item.file)
+    ready.then(function (meta) {
+      meta = meta || {}
+      return host.evalHost('srtx_insertOverlay', [item.file, mode, meta.duration || 0, !!meta.audio, meta.srcWidth || 0, meta.srcHeight || 0])
+    }).then(function (r) {
+      var how = r.fromSelection ? 'do tamanho da seleção' : 'na agulha'
+      var extra = r.tooShort ? ' O arquivo é mais curto que a seleção: ficou até onde ele vai.' : ''
+      notify('“' + item.name + '” como overlay (' + (mode === 'tela' ? 'Tela' : 'Adição') + ') na V' + r.track + ', ' + how + '.' + extra, r.tooShort ? 'error' : 'ok')
     }).catch(function (error) {
       notify(error.message, 'error')
     })
@@ -782,6 +867,31 @@
       box.appendChild(chip)
     })
 
+    var modeBox = $('asset-mode')
+    var selected = !lib.query && findCategory(lib.category)
+    modeBox.hidden = !selected || !host.available && !selected
+    modeBox.innerHTML = ''
+    if (selected) {
+      var label = document.createElement('span')
+      label.className = 'asset-mode-label'
+      label.textContent = 'Inserir como'
+      modeBox.appendChild(label)
+      var current = categoryMode(selected)
+      MODES.forEach(function (m) {
+        var b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'chip-filter small' + (current === m[0] ? ' is-on' : '')
+        b.textContent = m[1]
+        b.title = m[0] === 'normal' ? 'Na agulha, com a duração do arquivo' : 'Do tamanho da seleção (ou In/Out), acima de tudo, cobrindo o quadro, com modo ' + (m[0] === 'tela' ? 'Tela' : 'Adição')
+        b.addEventListener('click', function () {
+          setCategoryMode(selected, m[0])
+          renderCategories()
+          renderGrid()
+        })
+        modeBox.appendChild(b)
+      })
+    }
+
     var groupsBox = $('asset-groups')
     groupsBox.innerHTML = ''
     var category = !lib.query && findCategory(lib.category)
@@ -854,6 +964,14 @@
       add.addEventListener('click', function (event) { event.stopPropagation(); insert(item) })
       thumb.appendChild(add)
 
+      var cardMode = item.template ? 'normal' : categoryMode(findCategory(item.category))
+      if (cardMode !== 'normal') {
+        var badge = document.createElement('span')
+        badge.className = 'asset-badge'
+        badge.textContent = cardMode === 'tela' ? 'TELA' : 'ADIÇÃO'
+        thumb.appendChild(badge)
+        card.title = item.name + '\nOverlay (' + (cardMode === 'tela' ? 'Tela' : 'Adição') + '): do tamanho da seleção\nClique duplo ou + para inserir'
+      }
       var name = document.createElement('span')
       name.className = 'asset-name'
       name.textContent = item.name
@@ -986,6 +1104,7 @@
       if (host.available) {
         lib.roots = loadRoots()
         if (lib.roots.length && !localStorage.getItem(ROOTS_KEY)) saveRoots()
+        addOverlayRoot()
         scan()
       } else {
         demo()

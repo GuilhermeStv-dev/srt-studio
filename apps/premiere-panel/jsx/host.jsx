@@ -673,6 +673,99 @@ function srtx_finishTemplate(templateId, targetId, at, videoBase, audioBase, dur
   }
 }
 
+// ---------- Biblioteca: inserir como overlay (D-034) ----------
+// Modo de mesclagem = propriedade 1 do componente Opacidade. Os números seguem a ordem
+// alfabética dos nomes em inglês (conferido na interface do Premiere 2027):
+// 14 = Subexposição linear (Adição), 18 = Normal, 22 = Tela.
+var SRTX_BLEND = { normal: 18, tela: 22, adicao: 14 };
+
+function srtx_opacityComponent(clip) {
+  for (var c = 0; c < clip.components.numItems; c++) {
+    if (String(clip.components[c].matchName) === 'AE.ADBE Opacity') return clip.components[c];
+  }
+  return null;
+}
+
+function srtx_motionComponent(clip) {
+  for (var c = 0; c < clip.components.numItems; c++) {
+    if (String(clip.components[c].matchName) === 'AE.ADBE Motion') return clip.components[c];
+  }
+  return null;
+}
+
+// Overlay: do tamanho da seleção (ou In/Out; sem nenhum dos dois, na agulha com a
+// duração do arquivo), acima de tudo no trecho, com o modo de mesclagem escolhido e
+// escalado para cobrir o quadro inteiro (overlay 16:9 em sequência vertical).
+function srtx_insertOverlay(path, blend, duration, hasAudio, srcWidth, srcHeight) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return srtx_fail('Nenhuma sequência aberta');
+    var file = new File(path);
+    if (!file.exists) return srtx_fail('Arquivo não encontrado: ' + path);
+    var range = srtx_layerRange(seq);
+    var fromSelection = !!range;
+    if (!range) {
+      var at = srtx_seconds(seq.getPlayerPosition());
+      var len = Math.max(0.1, Number(duration) || 5);
+      range = { from: at, to: at + len, above: 0 };
+      for (var t = 0; t < seq.videoTracks.numTracks; t++) if (!srtx_trackIsFree(seq.videoTracks[t], range.from, range.to)) range.above = t + 1;
+    }
+    var withAudio = hasAudio === true || hasAudio === 'true';
+    var base = -1;
+    for (var b = Math.max(1, range.above); b < 99; b++) {
+      var video = seq.videoTracks[b];
+      if (video && (video.isLocked() || !srtx_trackIsFree(video, range.from, range.to))) continue;
+      if (withAudio) {
+        var audio = seq.audioTracks[b];
+        if (audio && (audio.isLocked() || !srtx_trackIsFree(audio, range.from, range.to))) continue;
+      }
+      base = b;
+      break;
+    }
+    if (base < 0) return srtx_fail('Não há trilha livre acima do trecho');
+    srtx_ensureTracks(seq, base + 1, withAudio ? base + 1 : 0);
+
+    var bin = srtx_findBin('SRTX Biblioteca');
+    var item = srtx_findImported(bin, file.fsName);
+    if (!item) {
+      app.project.importFiles([file.fsName], true, bin, false);
+      item = srtx_findImported(bin, file.fsName);
+    }
+    if (!item) return srtx_fail('Não foi possível importar o overlay');
+
+    var track = seq.videoTracks[base];
+    track.overwriteClip(item, range.from);
+    var clip = srtx_clipAt(track, range.from);
+    if (!clip) return srtx_fail('O overlay não apareceu na timeline');
+    if (fromSelection) {
+      var end = new Time();
+      end.seconds = range.to;
+      clip.end = end;
+    }
+    var mode = SRTX_BLEND[String(blend)];
+    var opacity = srtx_opacityComponent(clip);
+    if (mode !== undefined && opacity && opacity.properties.numItems > 1) opacity.properties[1].setValue(mode, true);
+
+    // Cobre o quadro: escala = maior razão entre o quadro da sequência e o do arquivo.
+    var scaled = 0;
+    var sw = Number(srcWidth) || 0;
+    var sh = Number(srcHeight) || 0;
+    var fw = Number(seq.frameSizeHorizontal) || 0;
+    var fh = Number(seq.frameSizeVertical) || 0;
+    if (sw && sh && fw && fh && (sw !== fw || sh !== fh)) {
+      var motion = srtx_motionComponent(clip);
+      scaled = Math.ceil(Math.max(fw / sw, fh / sh) * 1000) / 10;
+      if (motion && motion.properties.numItems > 1) motion.properties[1].setValue(scaled, true);
+    }
+    var tooShort = fromSelection && srtx_seconds(clip.end) < range.to - 0.05;
+    srtx_eachClip(seq, function (c2) { if (c2.isSelected()) c2.setSelected(false, true); });
+    clip.setSelected(true, true);
+    return srtx_json({ ok: true, track: base + 1, from: range.from, to: srtx_seconds(clip.end), fromSelection: fromSelection, scale: scaled, tooShort: tooShort });
+  } catch (error) {
+    return srtx_fail(error);
+  }
+}
+
 // ---------- Aba Camadas (D-030) ----------
 
 // Trecho para aplicar a camada: os clipes selecionados ou, sem seleção, o In/Out.
