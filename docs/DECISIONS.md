@@ -445,3 +445,13 @@ Revogada em 19/11/2026 pela medição do vídeo inteiro (`scripts/benchmark_sync
 - Destino: `<Cliente>/[<ano>/]<MM. Mês>/<N>. <nome>` (mês atual, criado se faltar; `<ano>` só se o cliente usa pasta de ano). `N` = maior número já usado no mês + 1.
 - Copia a `###` sem `.DS_Store`, Auto-Save, Audio Previews, `SRTX Prints` e backups `*.prproj (data)`, sem sobrescrever nada. Troca `[Nome do Vídeo]` no nome de arquivos/pastas (normalizando NFC — o Mac guarda "í" decomposto) e renomeia o `.prproj` para `<Prefixo> - <nome>.prproj`, com o prefixo tirado dos projetos já feitos do cliente ("Nuevabet").
 - Abre o projeto com `app.openDocument` (fica aberto junto com o atual).
+
+## D-033 — Aba Tempo: cronômetro por etapa
+
+**Status:** pedida pelo usuário em 28/11/2026 (inspirada na ferramenta que a Natasha mostra no curso). Testada no Mac.
+
+- O vídeo é o projeto aberto no Premiere (`app.project.path`, lido a cada 5 s). Etapas editáveis (padrão: Decupagem, Corte, Legenda, Sound design, Cor, Exportação); "Concluir etapa" marca a atual e passa para a próxima não concluída.
+- Conta só com um programa de edição na frente (Premiere, After Effects, Audition, Media Encoder, Photoshop) e com mouse/teclado usados nos últimos N minutos (padrão 3). Quando passa do limite, o tempo parado que já tinha sido contado é descontado.
+- Sinais sem permissão extra: Mac `lsappinfo` + `ioreg HIDIdleTime` num laço de shell a cada 2 s; Windows um PowerShell aberto com `GetForegroundWindow` + `GetLastInputInfo` (não testado).
+- Dados em `<dados do usuário>/SRTX/tempo.json`; médias por etapa e últimos vídeos (com ≥ 1 min) na própria aba. Chip no topo do painel mostra etapa e tempo em qualquer aba.
+- Limite: só conta com o painel SRTX aberto no Premiere.

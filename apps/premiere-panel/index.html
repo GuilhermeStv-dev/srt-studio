@@ -11,7 +11,10 @@
     <header class="top">
       <img class="mark" src="icons/srtx-48.png" alt="" aria-hidden="true" />
       <span class="brand" title="Painel SRTX">SRTX</span>
-      <span class="build" id="build">b15</span>
+      <span class="build" id="build">b16</span>
+      <button class="timer-chip" id="timer-chip" type="button" title="Cronômetro: abrir a aba Tempo" hidden>
+        <i class="dot"></i><span id="timer-chip-step"></span><span class="timer-chip-time" id="timer-chip-time"></span>
+      </button>
       <button class="seq" id="seq" type="button" title="Atualizar sequência ativa">
         <i class="dot" id="seq-dot"></i>
         <span class="seq-name" id="seq-name">Procurando sequência…</span>
@@ -23,6 +26,9 @@
       <button class="tab is-active" data-tab="audio" type="button" role="tab"><i class="tn">1</i>Transcrição</button>
       <button class="tab" data-tab="texto" type="button" role="tab" hidden><i class="tn">2</i>Texto</button>
       <button class="tab" data-tab="legendas" type="button" role="tab" hidden><i class="tn">3</i>Legendas</button>
+      <button class="tab tab-sound tab-timer" data-tab="tempo" type="button" role="tab" title="Tempo: cronômetro por etapa">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.2" /><path d="M8 6.2V9l1.8 1.3M6.5 2h3" /></svg><span class="tab-label">Tempo</span>
+      </button>
       <button class="tab tab-sound tab-layers" data-tab="camadas" type="button" role="tab" title="Camadas: ajuste, Transformar, marca d'água">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l5.6 3.1L8 8.4 2.4 5.3z" /><path d="M2.4 8.2L8 11.3l5.6-3.1" /><path d="M2.4 11L8 14.1l5.6-3.1" /></svg><span class="tab-label">Camadas</span>
       </button>
@@ -115,6 +121,51 @@
           <button type="button" class="chip" id="regen" hidden>Aplicar ajustes de legenda</button>
         </div>
         <ol class="cues" id="cues"></ol>
+      </section>
+
+      <section class="view timer" data-view="tempo" hidden>
+        <div class="card timer-card">
+          <div class="timer-top">
+            <span class="timer-video" id="timer-video"></span>
+            <span class="timer-status" id="timer-status"></span>
+          </div>
+          <div class="timer-now">
+            <span class="timer-step-name" id="timer-step-name"></span>
+            <span class="timer-step-time" id="timer-step-time">0:00</span>
+          </div>
+          <small id="timer-total"></small>
+          <div class="timer-actions">
+            <button type="button" class="ghost" id="timer-toggle">Iniciar</button>
+            <button type="button" class="cta" id="timer-next">Concluir etapa →</button>
+          </div>
+        </div>
+        <ol class="timer-steps" id="timer-steps"></ol>
+        <small class="hint">Pausa sozinho quando você sai do Premiere (ou After Effects, Audition, Media Encoder, Photoshop) ou fica sem mexer no mouse e no teclado. O tempo parado é descontado.</small>
+        <h3 class="layer-head">Seus tempos</h3>
+        <div id="timer-report"></div>
+        <div class="timer-foot">
+          <button type="button" class="link" id="timer-edit">Etapas e pausa…</button>
+          <button type="button" class="link" id="timer-reset">Zerar este vídeo</button>
+        </div>
+        <div class="card asset-panel" id="timer-settings" hidden>
+          <h3>Etapas</h3>
+          <small>Uma por linha, na ordem do seu trabalho.</small>
+          <textarea id="timer-steps-edit" class="text-input timer-textarea" rows="6"></textarea>
+          <label class="field">
+            <span>Pausar depois de parado por</span>
+            <select id="timer-idle">
+              <option value="1">1 minuto</option>
+              <option value="2">2 minutos</option>
+              <option value="3">3 minutos</option>
+              <option value="5">5 minutos</option>
+              <option value="10">10 minutos</option>
+            </select>
+          </label>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="timer-settings-cancel">Cancelar</button>
+            <button type="button" class="chip" id="timer-settings-save">Salvar</button>
+          </div>
+        </div>
       </section>
 
       <section class="view layers" data-view="camadas" hidden>
@@ -267,6 +318,7 @@
   <script src="js/library.js"></script>
   <script src="js/assets.js"></script>
   <script src="js/layers.js"></script>
+  <script src="js/timer.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
