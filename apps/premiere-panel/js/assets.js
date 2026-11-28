@@ -22,6 +22,7 @@
   var ROOTS_KEY = 'srtx.assets.roots'
   var TRACK_KEY = 'srtx.assets.track'
   var FAVORITES_KEY = 'srtx.assets.favorites'
+  var ROOT_SEL_KEY = 'srtx.assets.rootSel'
   var MODE_KEY = 'srtx.assets.mode' // {pasta da categoria: 'tela' | 'adicao' | 'normal'}
   var OVERLAY_ADDED_KEY = 'srtx.assets.overlayRootAdded'
   var MODES = [['normal', 'Normal'], ['tela', 'Tela'], ['adicao', 'Adição']]
@@ -259,6 +260,24 @@
     try { localStorage.setItem(OVERLAY_ADDED_KEY, '1') } catch (error) {}
   }
 
+  // Pasta escolhida na chave de cima (After Effects | Overlays…).
+  function currentRoot() {
+    var saved = null
+    try { saved = localStorage.getItem(ROOT_SEL_KEY) } catch (error) {}
+    var withItems = lib.roots.filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
+    if (saved && withItems.indexOf(saved) !== -1) return saved
+    return withItems[0] || null
+  }
+
+  function rootCategories() {
+    var root = currentRoot()
+    return lib.categories.filter(function (c) { return !root || c.root === root })
+  }
+
+  function rootLabel(root) {
+    return cleanName(path.basename(root))
+  }
+
   function findCategory(name) {
     return lib.categories.filter(function (c) { return c.name === name })[0]
   }
@@ -267,7 +286,7 @@
     var query = lib.query.trim().toLowerCase()
     var onlyFavorites = !query && lib.category === FAVORITES
     var items = []
-    lib.categories.forEach(function (category) {
+    rootCategories().forEach(function (category) {
       if (!query && !onlyFavorites && lib.category !== ALL && category.name !== lib.category) return
       category.items.forEach(function (item) {
         if (onlyFavorites && !lib.favorites[item.file]) return
@@ -849,7 +868,10 @@
   function renderCategories() {
     var box = $('asset-cats')
     box.innerHTML = ''
-    var hasFavorites = lib.categories.some(function (c) { return c.items.some(function (i) { return lib.favorites[i.file] }) })
+    var shown = rootCategories()
+    var hasFavorites = shown.some(function (c) { return c.items.some(function (i) { return lib.favorites[i.file] }) })
+    if (lib.category !== ALL && lib.category !== FAVORITES && !shown.some(function (c) { return c.name === lib.category })) lib.category = ALL
+    renderRootToggle()
     if (lib.category === FAVORITES && !hasFavorites) lib.category = ALL
     // Menu lateral: Favoritos, Tudo e as categorias agrupadas pela pasta da biblioteca;
     // "Money Numbers · Girowin" vira o grupo "Money Numbers" com "Girowin" embaixo.
@@ -884,15 +906,9 @@
       box.appendChild(head)
     }
     if (hasFavorites) addItem(FAVORITES, '★ Favoritos', null, false)
-    addItem(ALL, 'Tudo', lib.categories.reduce(function (a, c) { return a + c.items.length }, 0), false)
-    var lastRoot = null
+    addItem(ALL, 'Tudo', shown.reduce(function (a, c) { return a + c.items.length }, 0), false)
     var lastGroup = null
-    lib.categories.forEach(function (c) {
-      if (c.root !== lastRoot) {
-        lastRoot = c.root
-        lastGroup = null
-        if (lib.roots.length > 1) addHead('side-head', cleanName(path.basename(c.root)))
-      }
+    shown.forEach(function (c) {
       var parts = c.name.split(' · ')
       if (parts.length > 1) {
         if (parts[0] !== lastGroup) {
@@ -946,6 +962,30 @@
         render()
       })
       groupsBox.appendChild(chip)
+    })
+  }
+
+  function renderRootToggle() {
+    var box = $('asset-root-toggle')
+    box.innerHTML = ''
+    var roots = lib.roots.filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
+    box.hidden = roots.length < 2
+    var current = currentRoot()
+    roots.forEach(function (root) {
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = rootLabel(root)
+      b.title = root
+      b.classList.toggle('is-on', root === current)
+      b.addEventListener('click', function () {
+        if (root === current) return
+        try { localStorage.setItem(ROOT_SEL_KEY, root) } catch (error) {}
+        lib.category = ALL
+        lib.group = null
+        render()
+        $('body').scrollTop = 0
+      })
+      box.appendChild(b)
     })
   }
 

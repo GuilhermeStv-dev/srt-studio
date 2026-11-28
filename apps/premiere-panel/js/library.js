@@ -143,8 +143,8 @@
 
   function currentItems() {
     var query = lib.query.trim().toLowerCase()
-    // Com busca, procura em todas as seções; sem busca, só na seção aberta no menu.
-    var sections = query ? lib.sections : lib.sections.filter(function (s) { return s.name === lib.section })
+    // Busca e lista ficam na seção escolhida na chave (SFX ou Music).
+    var sections = lib.sections.filter(function (s) { return s.name === lib.section })
     var onlyFavorites = !query && lib.category === FAVORITES
     var items = []
     sections.forEach(function (section) {
@@ -154,7 +154,7 @@
           if (onlyFavorites && !lib.favorites[item.file]) return
           var haystack = (section.name + ' ' + category.name + ' ' + item.name).toLowerCase()
           if (!query || query.split(/\s+/).every(function (part) { return haystack.indexOf(part) !== -1 })) {
-            items.push({ name: item.name, file: item.file, category: (query && lib.sections.length > 1 ? section.name + ' / ' : '') + category.name })
+            items.push({ name: item.name, file: item.file, category: category.name })
           }
         })
       })
@@ -236,19 +236,31 @@
   }
 
   // ---------- Render ----------
-  // Menu lateral: cada seção (SFX, Music…) com Favoritos, Tudo e as categorias dela.
-  function renderSections() {}
+  // Chave SFX | Music em cima; o menu lateral mostra só a seção escolhida.
+  function renderSections() {
+    var box = $('sound-section')
+    box.innerHTML = ''
+    box.hidden = lib.sections.length < 2
+    lib.sections.forEach(function (section) {
+      var button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = section.name
+      button.classList.toggle('is-on', section.name === lib.section)
+      button.addEventListener('click', function () {
+        if (lib.section === section.name) return
+        lib.section = section.name
+        lib.category = ALL
+        render()
+        $('body').scrollTop = 0
+      })
+      box.appendChild(button)
+    })
+  }
 
   function renderCategories() {
     var box = $('sound-cats')
     box.innerHTML = ''
-    lib.sections.forEach(function (section) {
-      if (lib.sections.length > 1) {
-        var head = document.createElement('div')
-        head.className = 'side-head'
-        head.textContent = section.name
-        box.appendChild(head)
-      }
+    lib.sections.filter(function (s) { return s.name === lib.section }).forEach(function (section) {
       var hasFavorites = section.categories.some(function (c) {
         return c.items.some(function (item) { return lib.favorites[item.file] })
       })

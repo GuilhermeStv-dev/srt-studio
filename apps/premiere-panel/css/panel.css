@@ -782,3 +782,5 @@ textarea {
 .split .sound-foot .field.inline select { max-width: 104px; }
 .split .asset-foot-actions { flex-wrap: wrap; gap: 4px 10px; }
 .split .asset-foot-actions .link { white-space: nowrap; }
+.split > .split-top { grid-column: 1 / -1; }
+.split > .split-top[hidden] { display: none; }
