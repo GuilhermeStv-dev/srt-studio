@@ -11,7 +11,7 @@
     <header class="top">
       <img class="mark" src="icons/srtx-48.png" alt="" aria-hidden="true" />
       <span class="brand" title="Painel SRTX">SRTX</span>
-      <span class="build" id="build">b23</span>
+      <span class="build" id="build">b24</span>
       <button class="timer-chip" id="timer-chip" type="button" title="Cronômetro: abrir a aba Tempo" hidden>
         <i class="dot"></i><span id="timer-chip-step"></span><span class="timer-chip-time" id="timer-chip-time"></span>
       </button>
@@ -168,19 +168,10 @@
         </div>
       </section>
 
-      <section class="view layers split" data-view="camadas" hidden>
-        <nav class="side" id="layer-side">
-          <button type="button" class="side-item is-on" data-pane="ajuste">Ajuste</button>
-          <button type="button" class="side-item" data-pane="minhas">Minhas camadas</button>
-          <button type="button" class="side-item" data-pane="atalhos">Atalhos</button>
-        </nav>
-        <div class="main">
-        <div class="layer-pane" data-pane="ajuste">
-          <p class="hint">Selecione os clipes na timeline (ou marque In e Out) e clique. A camada entra do tamanho da seleção, na trilha livre acima de tudo naquele trecho.</p>
-          <div class="layer-grid" id="layer-main"></div>
-        </div>
-        <div class="layer-pane" data-pane="minhas" hidden>
-        <p class="hint">Camadas que você salvou da timeline. Entram sempre do tamanho da seleção.</p>
+      <section class="view layers" data-view="camadas" hidden>
+        <p class="hint">Selecione os clipes na timeline (ou marque In e Out) e clique. A camada entra do tamanho da seleção, na trilha livre acima de tudo naquele trecho.</p>
+        <div class="layer-grid" id="layer-main"></div>
+        <h3 class="layer-head">Minhas camadas</h3>
         <div class="layer-list" id="layer-custom"></div>
         <button type="button" class="link layer-save" id="layer-save">+ Salvar seleção como camada</button>
         <div class="card asset-panel" id="layer-save-form" hidden>
@@ -191,8 +182,7 @@
             <button type="button" class="chip" id="layer-save-ok">Guardar</button>
           </div>
         </div>
-        </div>
-        <div class="layer-pane" data-pane="atalhos" hidden>
+        <h3 class="layer-head">Atalhos</h3>
         <div class="card asset-panel" id="video-form" hidden>
           <h3>Novo vídeo</h3>
           <label class="field">
@@ -210,8 +200,6 @@
           </div>
         </div>
         <div class="layer-list" id="layer-tools"></div>
-        </div>
-        </div>
       </section>
 
       <section class="view sound assets split" data-view="biblioteca" hidden>
