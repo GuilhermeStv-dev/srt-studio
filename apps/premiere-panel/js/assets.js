@@ -8,10 +8,20 @@
  * arquivos novos para dentro da categoria, sem nunca sobrescrever.
  *
  * As miniaturas são tiras de quadros geradas pelo ffmpeg (os .mov com alpha não
- * tocam no navegador do painel) e ficam em cache em <dados do usuário>/SRTX/asset-thumbs. */
+ * tocam no navegador do painel) e ficam em cache em <dados do usuário>/SRTX/asset-thumbs.
+ *
+ * O mesmo código monta duas abas (D-035): Biblioteca (prefixo "asset") e Transições
+ * (prefixo "trans"). Na de Transições, o item entra com o PICO (o momento do corte)
+ * exatamente na agulha, como no Animation Composer; as categorias de transição das
+ * pastas da Biblioteca passam a aparecer só lá. */
 (function () {
   'use strict'
 
+  // Categoria (ou pasta) de transições: "Transições", "Transitions", "Transiciones"…
+  var TRANSITION = /transi[cçt]/i
+
+  function createLibrary(cfg) {
+  var isTrans = !!cfg.transitions
   var host = window.SRTXHost
   var fs = host.nodeRequire('fs')
   var path = host.nodeRequire('path')
@@ -19,12 +29,14 @@
   var crypto = host.nodeRequire('crypto')
   var childProcess = host.nodeRequire('child_process')
 
-  var ROOTS_KEY = 'srtx.assets.roots'
-  var TRACK_KEY = 'srtx.assets.track'
-  var FAVORITES_KEY = 'srtx.assets.favorites'
-  var ROOT_SEL_KEY = 'srtx.assets.rootSel'
-  var MODE_KEY = 'srtx.assets.mode' // {pasta da categoria: 'tela' | 'adicao' | 'normal'}
-  var OVERLAY_ADDED_KEY = 'srtx.assets.overlayRootAdded'
+  var ROOTS_KEY = cfg.key + '.roots'
+  var TRACK_KEY = cfg.key + '.track'
+  var FAVORITES_KEY = cfg.key + '.favorites'
+  var ROOT_SEL_KEY = cfg.key + '.rootSel'
+  var MODE_KEY = cfg.key + '.mode' // {pasta da categoria: 'tela' | 'adicao' | 'normal'}
+  var OVERLAY_ADDED_KEY = cfg.key + '.overlayRootAdded'
+  var VIEW_KEY = cfg.key + '.view' // 'grid' | 'list'
+  var ASPECT_KEY = cfg.key + '.aspect' // 'auto' | 'all' | '16x9' | '9x16'
   var MODES = [['normal', 'Normal'], ['tela', 'Tela'], ['adicao', 'Adição']]
   var MEDIA = /\.(mov|mp4|m4v|mxf|webm|avi|mkv|png|jpe?g|gif|tiff?)$/i
   var STILL = /\.(png|jpe?g|gif|tiff?)$/i
@@ -47,10 +59,22 @@
     meta: {},
     loaded: false,
     managing: false,
-    adding: null // {files: [], category: nome|'' }
+    adding: null, // {files: [], category: nome|'' }
+    importing: null, // Transições: {found: [...], category: nome} vindo do projeto aberto
+    view: loadView(),
+    aspect: 'auto',
+    seqAspect: null // formato da sequência ativa ('16x9' | '9x16' | null)
   }
 
-  var $ = function (id) { return document.getElementById(id) }
+  // Os ids do HTML seguem o padrão "asset-…"; na aba Transições viram "trans-…".
+  var $ = function (id) {
+    if (id === 'body') return document.getElementById(id)
+    return document.getElementById(cfg.prefix === 'asset' ? id : id.replace(/^asset-/, cfg.prefix + '-'))
+  }
+
+  function loadView() {
+    try { return localStorage.getItem(cfg.key + '.view') === 'list' ? 'list' : 'grid' } catch (error) { return 'grid' }
+  }
 
   function notify(message, kind) {
     if (window.SRTXApp) window.SRTXApp.notice(message, kind)
@@ -85,8 +109,40 @@
     try { return fs.statSync(p).isDirectory() } catch (error) { return false }
   }
 
-  // Pasta padrão: Vídeos/1. After Effects/After Effects dentro do OneDrive.
+  // Pasta padrão: Vídeos/1. After Effects/After Effects dentro do OneDrive
+  // (Transições: Vídeos/SRTX/Transições, ao lado do tempos.json da aba Tempo).
   function defaultRoots() {
+    if (isTrans) {
+      var own = transitionsHome()
+      return own && isDir(own) ? [own] : []
+    }
+    return libraryDefaultRoots()
+  }
+
+  function oneDriveVideos() {
+    var bases = []
+    if (process.env.OneDrive) bases.push(process.env.OneDrive)
+    if (process.env.OneDriveConsumer) bases.push(process.env.OneDriveConsumer)
+    var cloud = path.join(os.homedir(), 'Library', 'CloudStorage')
+    try {
+      fs.readdirSync(cloud).forEach(function (name) { if (/^OneDrive/i.test(name)) bases.push(path.join(cloud, name)) })
+    } catch (error) {}
+    for (var i = 0; i < bases.length; i++) {
+      for (var j = 0; j < 2; j++) {
+        var videos = path.join(bases[i], j ? 'Vídeos' : 'Videos')
+        if (isDir(videos)) return videos
+      }
+    }
+    return null
+  }
+
+  // Onde as transições importadas do projeto ficam guardadas.
+  function transitionsHome() {
+    var videos = oneDriveVideos()
+    return videos ? path.join(videos, 'SRTX', 'Transições') : path.join(userDataDir(), 'SRTX', 'Transições')
+  }
+
+  function libraryDefaultRoots() {
     var oneDrives = []
     if (process.env.OneDrive) oneDrives.push(process.env.OneDrive)
     if (process.env.OneDriveConsumer) oneDrives.push(process.env.OneDriveConsumer)
@@ -111,10 +167,12 @@
       var saved = JSON.parse(localStorage.getItem(ROOTS_KEY) || 'null')
       if (saved && saved.length !== undefined) return saved
     } catch (error) {}
-    try {
-      var config = JSON.parse(fs.readFileSync(path.join(userDataDir(), 'SRTX', 'asset-library.json'), 'utf8'))
-      if (config && config.roots && config.roots.length) return config.roots
-    } catch (error) {}
+    if (!isTrans) {
+      try {
+        var config = JSON.parse(fs.readFileSync(path.join(userDataDir(), 'SRTX', 'asset-library.json'), 'utf8'))
+        if (config && config.roots && config.roots.length) return config.roots
+      } catch (error) {}
+    }
     return defaultRoots()
   }
 
@@ -161,15 +219,33 @@
 
   function byName(a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }) }
 
+  // Transições também leem as pastas da Biblioteca, mas só as categorias de transição.
+  function scanRoots() {
+    var all = lib.roots.slice()
+    if (isTrans && cfg.sharedRoots) {
+      cfg.sharedRoots().forEach(function (r) { if (all.indexOf(r) === -1) all.push(r) })
+    }
+    return all
+  }
+
+  // A categoria pertence a esta aba? Biblioteca: tudo menos transições; Transições:
+  // tudo das próprias pastas + categorias (ou pastas inteiras) com "transi" no nome.
+  function belongs(root, categoryName) {
+    var transition = TRANSITION.test(path.basename(root)) || (categoryName !== null && TRANSITION.test(categoryName))
+    if (!isTrans) return !transition
+    return transition || lib.roots.indexOf(root) !== -1
+  }
+
   function scan() {
     var categories = []
-    lib.roots.forEach(function (root) {
+    scanRoots().forEach(function (root) {
       if (!isDir(root)) return
       var loose = []
       listDir(root).forEach(function (entry) {
         var full = path.join(root, entry.name)
         if (entry.isDirectory()) {
           if (IGNORE_DIR.test(entry.name)) return
+          if (!belongs(root, entry.name)) return
           var items = []
           collect(full, [], items, 0)
           if (!items.length) return
@@ -203,14 +279,15 @@
           loose.push({ name: entry.name.replace(/\.[^.]+$/, ''), file: full, group: '' })
         }
       })
-      if (loose.length) categories.push({ name: path.basename(root), order: '~' + root, dir: root, mediaDir: root, root: root, groups: [], items: loose.sort(byName) })
+      if (loose.length && belongs(root, null)) categories.push({ name: path.basename(root), order: '~' + root, dir: root, mediaDir: root, root: root, groups: [], items: loose.sort(byName) })
     })
     // Mantém a ordem numérica das pastas (1. Money Numbers, 2. Clubs, …).
     // Agrupa por pasta da biblioteca (na ordem em que foram adicionadas) e, dentro de
     // cada uma, segue a numeração das pastas.
+    var order = scanRoots()
     categories.sort(function (a, b) {
-      var ra = lib.roots.indexOf(a.root)
-      var rb = lib.roots.indexOf(b.root)
+      var ra = order.indexOf(a.root)
+      var rb = order.indexOf(b.root)
       return ra !== rb ? ra - rb : a.order.localeCompare(b.order, undefined, { numeric: true })
     })
     // Nomes repetidos entre pastas diferentes ganham o nome da pasta-raiz.
@@ -264,7 +341,7 @@
   function currentRoot() {
     var saved = null
     try { saved = localStorage.getItem(ROOT_SEL_KEY) } catch (error) {}
-    var withItems = lib.roots.filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
+    var withItems = scanRoots().filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
     if (saved && withItems.indexOf(saved) !== -1) return saved
     return withItems[0] || null
   }
@@ -285,6 +362,7 @@
   function currentItems() {
     var query = lib.query.trim().toLowerCase()
     var onlyFavorites = !query && lib.category === FAVORITES
+    var wantAspect = isTrans ? activeAspect() : null
     var items = []
     rootCategories().forEach(function (category) {
       if (!query && !onlyFavorites && lib.category !== ALL && category.name !== lib.category) return
@@ -292,12 +370,53 @@
         if (onlyFavorites && !lib.favorites[item.file]) return
         if (!query && lib.group && category.name === lib.category && item.group !== lib.group) return
         var haystack = (category.name + ' ' + item.group + ' ' + item.name).toLowerCase()
+        if (wantAspect && !sameAspect(itemAspect(item, haystack), wantAspect)) return
         if (!query || query.split(/\s+/).every(function (part) { return haystack.indexOf(part) !== -1 })) {
           items.push({ name: item.name, file: item.file, group: item.group, category: category.name, template: !!item.template })
         }
       })
     })
     return items
+  }
+
+  // ---------- Formato (Transições) ----------
+  // '16x9' (horizontal: 1920x1080, 3840x2160, 1280x720…) ou '9x16' (vertical: 1080x1920…).
+  function aspectOf(width, height) {
+    var w = Number(width) || 0
+    var h = Number(height) || 0
+    if (!w || !h) return null
+    var r = w / h
+    if (Math.abs(r - 16 / 9) < 0.03) return '16x9'
+    if (Math.abs(r - 9 / 16) < 0.01) return '9x16'
+    return 'other'
+  }
+
+  function aspectFromText(text) {
+    if (/\b9\s*[x:×]\s*16\b|vertical|stories|reels?|shorts|tiktok/i.test(text)) return '9x16'
+    if (/\b16\s*[x:×]\s*9\b|horizontal|widescreen|youtube/i.test(text)) return '16x9'
+    return null
+  }
+
+  function itemAspect(item, text) {
+    var meta = lib.meta[item.file] || (TEMPLATE.test(item.file) ? cachedMeta(item.file) : null)
+    if (meta && meta.format) return meta.format
+    if (meta && meta.srcWidth) return aspectOf(meta.srcWidth, meta.srcHeight)
+    return aspectFromText(text || item.name)
+  }
+
+  // Formato desconhecido (miniatura ainda não lida) aparece sempre.
+  function sameAspect(aspect, want) {
+    return !aspect || aspect === want
+  }
+
+  function activeAspect() {
+    if (lib.aspect === 'all') return null
+    if (lib.aspect === '16x9' || lib.aspect === '9x16') return lib.aspect
+    return lib.seqAspect === '16x9' || lib.seqAspect === '9x16' ? lib.seqAspect : null
+  }
+
+  function aspectLabel(aspect) {
+    return aspect === '16x9' ? '16:9' : aspect === '9x16' ? '9:16' : ''
   }
 
   // ---------- Miniaturas (ffmpeg) ----------
@@ -329,23 +448,25 @@
 
   var metaIndex = null
   var metaDirty = false
+  // Cada aba tem o próprio índice (as Transições guardam também o pico).
+  var INDEX_FILE = isTrans ? 'index-transitions.json' : 'index.json'
 
   function loadMetaIndex() {
     if (metaIndex) return metaIndex
-    try { metaIndex = JSON.parse(fs.readFileSync(path.join(cacheDir(), 'index.json'), 'utf8')) } catch (error) { metaIndex = {} }
+    try { metaIndex = JSON.parse(fs.readFileSync(path.join(cacheDir(), INDEX_FILE), 'utf8')) } catch (error) { metaIndex = {} }
     return metaIndex
   }
 
   function flushMetaIndex() {
     if (!metaDirty) return
     metaDirty = false
-    try { fs.writeFileSync(path.join(cacheDir(), 'index.json'), JSON.stringify(metaIndex)) } catch (error) {}
+    try { fs.writeFileSync(path.join(cacheDir(), INDEX_FILE), JSON.stringify(metaIndex)) } catch (error) {}
   }
 
   function keyFor(file) {
     var stat
     try { stat = fs.statSync(file) } catch (error) { return null }
-    return crypto.createHash('sha1').update('v4|' + file + '|' + stat.size + '|' + Math.round(stat.mtimeMs)).digest('hex')
+    return crypto.createHash('sha1').update((isTrans ? 't1|' : 'v4|') + file + '|' + stat.size + '|' + Math.round(stat.mtimeMs)).digest('hex')
   }
 
   function pngSize(file) {
@@ -365,6 +486,8 @@
     // Quadro quase de uma cor só (só camadas de ajuste naquele ponto) não serve de miniatura.
     try { if (thumb && fs.statSync(thumb).size < 25000) thumb = null } catch (error) { thumb = null }
     var size = thumb ? pngSize(thumb) : null
+    var frames = Math.max(1, Number(info.frames) || 1)
+    var duration = Number(info.duration) || 0
     var meta = {
       template: true,
       sequenceId: info.sequenceId,
@@ -372,11 +495,15 @@
       videoTracks: Number(info.videoTracks) || 0,
       audioTracks: Number(info.audioTracks) || 0,
       clips: Number(info.clips) || 0,
-      frames: 1,
-      width: size ? size.width : 9,
+      frames: thumb ? frames : 1,
+      // Tira de quadros: cada quadro tem 1/frames da largura do PNG.
+      width: size ? size.width / (thumb ? frames : 1) : 9,
       height: size ? size.height : 16,
       sprite: thumb ? path.basename(thumb) : null,
-      spritePath: thumb
+      spritePath: thumb,
+      // Transições: segundos do começo do modelo até o pico (o corte).
+      peak: info.peak !== undefined && info.peak !== null ? Number(info.peak) : duration / 2,
+      format: info.format || aspectOf(info.width, info.height)
     }
     lib.meta[file] = meta
     return meta
@@ -467,11 +594,69 @@
           frames: frames,
           sprite: !result.error && exists(out) ? sprite : null
         }
-        loadMetaIndex()[key] = meta
-        metaDirty = true
-        lib.meta[file] = meta
-        return meta
+        var peak = isTrans && !still ? detectPeak(ffmpeg, file, info) : Promise.resolve(null)
+        return peak.then(function (t) {
+          if (isTrans) meta.peak = t !== null ? t : meta.duration / 2
+          loadMetaIndex()[key] = meta
+          metaDirty = true
+          lib.meta[file] = meta
+          return meta
+        })
       })
+    })
+  }
+
+  // ---------- Pico da transição ----------
+  // O pico é o momento do corte: onde o som (whoosh, impacto) é mais forte; sem som,
+  // onde a imagem muda mais de um quadro para o outro. Sem ffmpeg ou sem sinal: o meio.
+  function parsePeak(text, key) {
+    var re = new RegExp('pts_time:([\\d.]+)|' + key.replace(/\./g, '\\.') + '=(-?[\\d.]+|-?inf|nan)', 'g')
+    var m
+    var t = null
+    var values = []
+    while ((m = re.exec(text))) {
+      if (m[1] !== undefined) t = Number(m[1])
+      else if (t !== null) {
+        var v = Number(m[2])
+        if (isFinite(v)) values.push({ t: t, v: v })
+        t = null
+      }
+    }
+    if (values.length < 3) return null
+    // Soma de 3 janelas seguidas: um estalo isolado não vira pico.
+    var best = null
+    for (var i = 1; i < values.length - 1; i++) {
+      var sum = values[i - 1].v + values[i].v + values[i + 1].v
+      if (!best || sum > best.sum) best = { sum: sum, t: values[i].t }
+    }
+    return best ? best.t : null
+  }
+
+  function sidecarPeak(file) {
+    try {
+      var info = JSON.parse(fs.readFileSync(file.replace(/\.[^.\\/]+$/, '') + SIDECAR, 'utf8'))
+      if (info && info.peak !== undefined && isFinite(Number(info.peak))) return Number(info.peak)
+    } catch (error) {}
+    return null
+  }
+
+  function detectPeak(ffmpeg, file, info) {
+    var manual = sidecarPeak(file)
+    if (manual !== null) return Promise.resolve(manual)
+    var audio = function () {
+      if (!info.audio) return Promise.resolve(null)
+      var key = 'lavfi.astats.Overall.RMS_level'
+      return run(ffmpeg, ['-hide_banner', '-i', file, '-vn', '-af', 'aresample=8000,asetnsamples=n=400:p=0,astats=metadata=1:reset=1,ametadata=print:key=' + key, '-f', 'null', '-'])
+        .then(function (r) { return parsePeak(r.stderr, key) })
+    }
+    var video = function () {
+      var key = 'lavfi.scene_score'
+      return run(ffmpeg, ['-hide_banner', '-i', file, '-an', '-vf', "scale=160:-2,select='gte(scene,0)',metadata=print:key=" + key, '-f', 'null', '-'])
+        .then(function (r) { return parsePeak(r.stderr, key) })
+    }
+    return audio().then(function (t) { return t !== null ? t : video() }).then(function (t) {
+      if (t === null || !(info.duration > 0)) return t
+      return Math.max(0, Math.min(info.duration, t))
     })
   }
 
@@ -520,7 +705,7 @@
   }
 
   function cardFor(file) {
-    var cards = document.querySelectorAll('.asset-card')
+    var cards = $('asset-grid').querySelectorAll('.asset-card')
     for (var i = 0; i < cards.length; i++) if (cards[i].dataset.file === file) return cards[i]
     return null
   }
@@ -538,6 +723,17 @@
     var len = card.querySelector('.asset-len')
     card.classList.remove('is-loading')
     if (len) len.textContent = formatDuration(meta.duration)
+    if (isTrans) {
+      var item = lib.itemsByFile && lib.itemsByFile[file]
+      var sub = card.querySelector('.asset-sub')
+      if (item && sub) {
+        var info = transitionInfo(item)
+        if (info && sub.textContent.indexOf(info) !== 0) sub.textContent = info + (sub.dataset.where ? ' · ' + sub.dataset.where : '')
+      }
+      // Formato errado para a sequência aberta (descoberto agora): some da lista.
+      var want = activeAspect()
+      if (item && want && !sameAspect(itemAspect(item, [item.category, item.group, item.name].join(' ')), want)) card.hidden = true
+    }
     if (!meta.sprite) {
       card.classList.add('no-thumb')
       return
@@ -670,12 +866,21 @@
     inserting = true
     notify('Colando “' + item.name + '”…', 'ok')
     var job = null
-    host.evalHost('srtx_prepareTemplate', [item.file, meta.sequenceId, meta.videoTracks, meta.audioTracks, meta.duration]).then(function (result) {
+    // Transições: o modelo começa "pico" segundos antes da agulha e fica acima de
+    // tudo o que existe no trecho (as camadas de ajuste afetam os dois lados do corte).
+    var args = [item.file, meta.sequenceId, meta.videoTracks, meta.audioTracks, meta.duration, '']
+    if (isTrans) args.push(meta.peak || 0, true)
+    host.evalHost('srtx_prepareTemplate', args).then(function (result) {
       job = result
       return pasteJob(job, meta.duration)
     }).then(function (result) {
       var where = (meta.videoTracks ? 'V' + (job.videoBase + 1) : '') + (meta.videoTracks && meta.audioTracks ? ' e ' : '') + (meta.audioTracks ? 'A' + (job.audioBase + 1) : '')
-      notify('“' + item.name + '” colado na agulha (' + result.pasted + (result.pasted === 1 ? ' clipe' : ' clipes') + ', a partir da ' + where + ').', 'ok')
+      var count = result.pasted + (result.pasted === 1 ? ' clipe' : ' clipes')
+      if (!isTrans) return notify('“' + item.name + '” colado na agulha (' + count + ', a partir da ' + where + ').', 'ok')
+      // Devolve a agulha para o pico (o ⌘V foi feito no começo do modelo).
+      return host.evalHost('srtx_setPlayhead', [job.playhead]).catch(function () {}).then(function () {
+        notify('“' + item.name + '” com o pico na agulha (' + count + ', a partir da ' + where + ').' + (job.clamped ? ' A agulha estava perto do começo: a transição começa no 0.' : ''), job.clamped ? 'error' : 'ok')
+      })
     }).catch(function (error) {
       notify(error.message, 'error')
     }).then(function () {
@@ -687,6 +892,7 @@
     if (!host.available) return notify('Demonstração: no Premiere, o arquivo entra na agulha da timeline.', 'ok')
     if (item.template) return insertTemplate(item)
     var mode = categoryMode(findCategory(item.category))
+    if (isTrans) return insertTransitionFile(item, mode)
     if (mode === 'tela' || mode === 'adicao') return insertOverlay(item, mode)
     var track = Number($('asset-track').value)
     var ready = lib.meta[item.file] ? Promise.resolve(lib.meta[item.file]) : buildMeta(item.file)
@@ -714,6 +920,32 @@
     })
   }
 
+  // Arquivo de transição: acima de tudo no trecho, cobrindo o quadro, com o pico na agulha.
+  function insertTransitionFile(item, mode) {
+    var ready = lib.meta[item.file] && lib.meta[item.file].peak !== undefined ? Promise.resolve(lib.meta[item.file]) : buildMeta(item.file)
+    ready.then(function (meta) {
+      meta = meta || {}
+      var peak = meta.peak !== undefined ? meta.peak : (meta.duration || 0) / 2
+      return host.evalHost('srtx_insertOverlay', [item.file, mode, meta.duration || 0, !!meta.audio, meta.srcWidth || 0, meta.srcHeight || 0, peak])
+    }).then(function (r) {
+      var blend = mode === 'tela' ? ', modo Tela' : mode === 'adicao' ? ', modo Adição' : ''
+      var extra = r.clamped ? ' A agulha estava perto do começo: a transição começa no 0.' : ''
+      notify('“' + item.name + '” na V' + r.track + ' com o pico na agulha' + blend + '.' + extra, r.clamped ? 'error' : 'ok')
+    }).catch(function (error) {
+      notify(error.message, 'error')
+    })
+  }
+
+  // "16:9 · pico 0,4s" (o que diferencia uma transição da outra na hora de escolher).
+  function transitionInfo(item) {
+    var meta = lib.meta[item.file] || (item.template ? cachedMeta(item.file) : null)
+    var parts = []
+    var aspect = itemAspect(item, [item.category, item.group, item.name].join(' '))
+    if (aspect && aspect !== 'other') parts.push(aspectLabel(aspect))
+    if (meta && meta.peak !== undefined && meta.duration > 0) parts.push('pico ' + String(Math.round(meta.peak * 10) / 10).replace('.', ',') + 's')
+    return parts.join(' · ')
+  }
+
   function toggleFavorite(item) {
     if (lib.favorites[item.file]) delete lib.favorites[item.file]
     else lib.favorites[item.file] = true
@@ -730,7 +962,7 @@
   function pickFiles() {
     var cepFs = window.cep && window.cep.fs
     if (!cepFs || !cepFs.showOpenDialogEx) return notify('Abra o painel dentro do Premiere para adicionar arquivos.', 'error')
-    var result = cepFs.showOpenDialogEx(true, false, 'Escolha as animações para guardar na biblioteca', '', ['mov', 'mp4', 'm4v', 'mxf', 'webm', 'png', 'jpg', 'jpeg', 'gif'])
+    var result = cepFs.showOpenDialogEx(true, false, isTrans ? 'Escolha as transições (.mov, .mp4…) para guardar' : 'Escolha as animações para guardar na biblioteca', '', ['mov', 'mp4', 'm4v', 'mxf', 'webm', 'png', 'jpg', 'jpeg', 'gif'])
     if (!result || result.err || !result.data || !result.data.length) return
     var category = lib.category !== ALL && lib.category !== FAVORITES ? lib.category : (lib.categories[0] ? lib.categories[0].name : '')
     lib.adding = { files: result.data, category: category }
@@ -764,11 +996,12 @@
     var button = $('asset-add-save')
     button.disabled = true
     notify('Salvando o modelo…', 'ok')
-    host.evalHost('srtx_saveSelection', [prproj, base]).then(function (info) {
+    host.evalHost('srtx_saveSelection', [prproj, base, isTrans ? THUMB_FRAMES : 1]).then(function (info) {
       // O Premiere grava o quadro como "<nome>.png" (às vezes "<nome>.png.png").
       if (!exists(base + '.png') && exists(base + '.png.png')) {
         try { fs.renameSync(base + '.png.png', base + '.png') } catch (error) {}
       }
+      var frames = isTrans ? stitchFrames(base, THUMB_FRAMES) : 1
       var sidecar = {
         sequenceId: info.sequenceId,
         duration: info.duration,
@@ -776,6 +1009,14 @@
         audioTracks: info.audioTracks,
         clips: info.clips,
         savedAt: new Date().toISOString()
+      }
+      if (isTrans) {
+        // Agulha dentro da seleção na hora de salvar = pico; senão, o meio.
+        sidecar.peak = info.peak !== null && info.peak !== undefined ? info.peak : info.duration / 2
+        sidecar.format = aspectOf(info.width, info.height)
+        sidecar.width = info.width
+        sidecar.height = info.height
+        sidecar.frames = frames
       }
       fs.writeFileSync(base + SIDECAR, JSON.stringify(sidecar, null, 2))
       lib.adding = null
@@ -787,6 +1028,48 @@
     }).then(function () {
       button.disabled = false
     })
+  }
+
+  // Junta os quadros <base>.f1.png … .fN.png numa tira (<base>.png) para a miniatura
+  // animada. Sem ffmpeg, fica só o quadro do meio. Devolve quantos quadros a tira tem.
+  var THUMB_FRAMES = 8
+
+  function frameFile(base, i) {
+    var file = base + '.f' + i + '.png'
+    if (!exists(file) && exists(file + '.png')) {
+      try { fs.renameSync(file + '.png', file) } catch (error) {}
+    }
+    return exists(file) ? file : null
+  }
+
+  function stitchFrames(base, count) {
+    var files = []
+    for (var i = 1; i <= count; i++) {
+      var f = frameFile(base, i)
+      if (f) files.push(f)
+    }
+    var cleanup = function () { files.forEach(function (f) { try { fs.unlinkSync(f) } catch (error) {} }) }
+    if (!files.length) return 1
+    var ffmpeg = findTools().ffmpeg
+    var made = false
+    if (ffmpeg && files.length > 1) {
+      var args = ['-hide_banner', '-v', 'error', '-y']
+      files.forEach(function (f) { args.push('-i', f) })
+      var inputs = files.map(function (f, n) { return '[' + n + ']scale=' + THUMB * 2 + ':-2[s' + n + ']' }).join(';')
+      var chain = files.map(function (f, n) { return '[s' + n + ']' }).join('') + 'hstack=inputs=' + files.length
+      args.push('-filter_complex', inputs + ';' + chain, '-frames:v', '1', base + '.png')
+      try {
+        childProcess.execFileSync(ffmpeg, args, { windowsHide: true, timeout: 60000 })
+        made = exists(base + '.png')
+      } catch (error) {}
+    }
+    if (!made) {
+      try { fs.copyFileSync(files[Math.floor((files.length - 1) / 2)], base + '.png') } catch (error) {}
+      cleanup()
+      return 1
+    }
+    cleanup()
+    return files.length
   }
 
   function freeName(dir, name) {
@@ -841,6 +1124,263 @@
     render()
     if (failed.length) notify('Copiei ' + copied + '. Não consegui copiar: ' + failed.join(', ') + '.', 'error')
     else notify(copied + (copied === 1 ? ' arquivo guardado' : ' arquivos guardados') + ' na biblioteca.', 'ok')
+  }
+
+  // ---------- Transições: importar do projeto aberto ----------
+  // Lê as sequências do projeto do Premiere, fica só com 16:9 e 9:16 (qualquer
+  // resolução: HD, 4K, 720…), dá a cada uma um nome reconhecível e guarda como modelo.
+  var FORMAT_DIRS = { '16x9': '16x9 Horizontal', '9x16': '9x16 Vertical' }
+  var GENERIC_PART = /^(sequ[eêé]nc[eia]s?|seqs?|transi[cçt]\w*|presets?|projects?|projetos?|templates?|modelos?|assets?|elements?|elementos?|bins?|pastas?|folder|\d{3,4}\s*[px]?|\d+\s*[x:×]\s*\d+|hd|fhd|uhd|full\s*hd|[248]k|horizontal|vertical|stories|reels?|shorts|wide(screen)?|landscape|portrait|1080p?|2160p?|720p?)$/i
+  var FORMAT_WORDS = /[\s_\-–—()[\]]*\b(\d+\s*[x:×]\s*\d+|hd|fhd|uhd|full\s*hd|[248]k|1080p?|2160p?|720p?|horizontal|vertical|stories|reels?|landscape|portrait|wide(screen)?)\b[\s_\-–—()[\]]*/gi
+  var GENERIC_NAME = /^(sequ[eêé]nc[eia]|seq|untitled|sem t[ií]tulo|sin t[ií]tulo|transi[cçt]\w*|nested sequence|sequ[eê]ncia aninhada)?[\s_\-#.]*\d*$/i
+
+  function tidy(text) {
+    return String(text).replace(/[_]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–—·.,]+|[\s\-–—·.,]+$/g, '').trim()
+  }
+
+  // "Pack/Zoom/16x9" + "Zoom In 03 16x9 HD" → "Zoom In 03"; nome genérico ("Sequence 03")
+  // ganha o contexto da pasta: "Glitch · 03".
+  function recognizableName(seq, projectName) {
+    var name = tidy(String(seq.name).replace(FORMAT_WORDS, ' '))
+    var context = String(seq.bin || '').split('/').map(function (part) { return tidy(part.replace(FORMAT_WORDS, ' ')) }).filter(function (part) {
+      return part && !GENERIC_PART.test(part) && part.toLowerCase() !== String(projectName || '').toLowerCase()
+    })
+    var lower = name.toLowerCase()
+    var generic = !name || GENERIC_NAME.test(name)
+    var parts = []
+    if (generic) parts = context.slice(-2)
+    else if (context.length && lower.indexOf(context[context.length - 1].toLowerCase()) === -1) parts = context.slice(-1)
+    var number = generic ? (/(\d+)\s*$/.exec(name) || [])[1] : null
+    var base = generic ? parts.concat(number ? [number] : []).join(' · ') : parts.concat([name]).join(' · ')
+    return safeFileName(base || name || 'Transição')
+  }
+
+  function variantTag(seq) {
+    var big = Math.max(seq.width, seq.height)
+    return big >= 3800 ? '4K' : big >= 2500 ? '2.7K' : big >= 1900 ? 'HD' : big >= 1260 ? '720' : big + 'p'
+  }
+
+  // Sequências do projeto que já viraram modelo (para não importar duas vezes).
+  function importedSources() {
+    var seen = {}
+    var walk = function (dir, depth) {
+      if (depth > 4) return
+      listDir(dir).forEach(function (e) {
+        var full = path.join(dir, e.name)
+        if (e.isDirectory()) return walk(full, depth + 1)
+        if (e.name.slice(-SIDECAR.length) !== SIDECAR) return
+        try {
+          var info = JSON.parse(fs.readFileSync(full, 'utf8'))
+          if (info.source && info.source.sequenceId) seen[info.source.project + '|' + info.source.sequenceId] = true
+        } catch (error) {}
+      })
+    }
+    lib.roots.forEach(function (r) { walk(r, 0) })
+    return seen
+  }
+
+  function startImport() {
+    if (!host.available) return notify('Abra o painel dentro do Premiere para importar as transições do projeto.', 'error')
+    notify('Lendo as sequências do projeto aberto…', 'ok')
+    host.evalHost('srtx_listProjectSequences').then(function (result) {
+      var seen = importedSources()
+      var already = 0
+      var found = []
+      result.sequences.forEach(function (seq) {
+        var format = aspectOf(seq.width, seq.height)
+        if (format !== '16x9' && format !== '9x16') return
+        if (!seq.clips || /^SRTX\b/i.test(seq.bin)) return
+        if (seen[result.path + '|' + seq.id]) { already++; return }
+        seq.format = format
+        found.push(seq)
+      })
+      // Nomes: reconhecíveis e sem repetir dentro do mesmo formato. Repetidos ganham a
+      // resolução (HD, 4K…) e, se ainda empatar, um número.
+      var groupBy = function (key) {
+        var groups = {}
+        found.forEach(function (seq) { (groups[key(seq)] = groups[key(seq)] || []).push(seq) })
+        return groups
+      }
+      found.forEach(function (seq) { seq.label = recognizableName(seq, result.project) })
+      var byName = groupBy(function (seq) { return seq.format + '|' + seq.label.toLowerCase() })
+      Object.keys(byName).forEach(function (k) {
+        if (byName[k].length > 1) byName[k].forEach(function (seq) { seq.label += ' ' + variantTag(seq) })
+      })
+      byName = groupBy(function (seq) { return seq.format + '|' + seq.label.toLowerCase() })
+      Object.keys(byName).forEach(function (k) {
+        if (byName[k].length > 1) byName[k].forEach(function (seq, n) { seq.label += ' ' + (n + 1) })
+      })
+      // Transição costuma ter poucos segundos; sequências longas (a edição) vêm desmarcadas.
+      found.forEach(function (seq) { seq.checked = seq.duration > 0 && seq.duration <= 12 })
+      found.sort(function (a, b) { return a.format === b.format ? a.label.localeCompare(b.label, undefined, { numeric: true }) : a.format === '16x9' ? -1 : 1 })
+      if (!found.length) {
+        return notify(already ? 'As transições 16:9 e 9:16 deste projeto já estão na aba (' + already + ').' : 'Nenhuma sequência 16:9 ou 9:16 neste projeto.', already ? 'ok' : 'error')
+      }
+      lib.importing = { found: found, project: result.project || 'Projeto', path: result.path, activeId: result.activeId, already: already }
+      lib.adding = null
+      lib.managing = false
+      notify(null)
+      renderPanels()
+    }).catch(function (error) {
+      notify(error.message, 'error')
+    })
+  }
+
+  function renderImport() {
+    var box = $('asset-importing')
+    if (!box) return
+    box.hidden = !lib.importing
+    if (!lib.importing) return
+    var imp = lib.importing
+    var count = function (f) { return imp.found.filter(function (s) { return s.format === f }).length }
+    $('asset-import-title').textContent = imp.found.length + ' no projeto “' + imp.project + '”: ' +
+      count('16x9') + ' em 16:9 e ' + count('9x16') + ' em 9:16' + (imp.already ? ' (' + imp.already + ' já importadas)' : '') + '.'
+    var list = $('asset-import-list')
+    list.innerHTML = ''
+    imp.found.forEach(function (seq) {
+      var li = document.createElement('li')
+      var label = document.createElement('label')
+      var check = document.createElement('input')
+      check.type = 'checkbox'
+      check.checked = seq.checked
+      check.addEventListener('change', function () { seq.checked = this.checked; updateImportButton() })
+      var name = document.createElement('span')
+      name.className = 'import-name'
+      name.textContent = seq.label
+      name.title = (seq.bin ? seq.bin + '/' : '') + seq.name
+      var tag = document.createElement('span')
+      tag.className = 'import-tag'
+      tag.textContent = aspectLabel(seq.format) + ' · ' + seq.width + '×' + seq.height + ' · ' + formatDuration(seq.duration)
+      label.appendChild(check)
+      label.appendChild(name)
+      label.appendChild(tag)
+      li.appendChild(label)
+      list.appendChild(li)
+    })
+    if (!$('asset-import-cat').value) $('asset-import-cat').value = imp.project
+    updateImportButton()
+  }
+
+  function updateImportButton() {
+    var n = lib.importing ? lib.importing.found.filter(function (s) { return s.checked }).length : 0
+    $('asset-import-go').textContent = n ? 'Importar ' + n : 'Importar'
+    $('asset-import-go').disabled = !n
+  }
+
+  function runImport() {
+    var imp = lib.importing
+    if (!imp || imp.running) return
+    var picked = imp.found.filter(function (s) { return s.checked })
+    if (!picked.length) return
+    var category = safeFileName($('asset-import-cat').value) || safeFileName(imp.project) || 'Projeto'
+    var clean = $('asset-import-clean').checked
+    var root = lib.roots[0] || transitionsHome()
+    if (lib.roots.indexOf(root) === -1) {
+      lib.roots.unshift(root)
+      saveRoots()
+    }
+    var existing = findCategory(category)
+    var catDir = existing && existing.root === root ? existing.dir : null
+    if (!catDir) {
+      try { fs.mkdirSync(root, { recursive: true }) } catch (error) {}
+      catDir = nextCategoryDir(root, category)
+    }
+    imp.running = true
+    $('asset-import-go').disabled = true
+    var done = 0
+    var failed = []
+    var step = function (i) {
+      if (i >= picked.length) return Promise.resolve()
+      var seq = picked[i]
+      notify('Importando ' + (i + 1) + ' de ' + picked.length + ': “' + seq.label + '”…', 'ok')
+      var dir = path.join(catDir, FORMAT_DIRS[seq.format])
+      try { fs.mkdirSync(dir, { recursive: true }) } catch (error) {}
+      var prproj = freeName(dir, seq.label + '.prproj')
+      var base = prproj.replace(/\.prproj$/i, '')
+      return host.evalHost('srtx_exportTransition', [seq.id, prproj, base, THUMB_FRAMES, !clean]).then(function (info) {
+        var frames = stitchFrames(base, THUMB_FRAMES)
+        fs.writeFileSync(base + SIDECAR, JSON.stringify({
+          sequenceId: info.sequenceId,
+          duration: info.duration,
+          videoTracks: info.videoTracks,
+          audioTracks: info.audioTracks,
+          clips: info.clips,
+          peak: info.peak,
+          format: seq.format,
+          width: seq.width,
+          height: seq.height,
+          frames: frames,
+          source: { project: imp.path, sequenceId: seq.id, name: seq.name, bin: seq.bin },
+          savedAt: new Date().toISOString()
+        }, null, 2))
+        done++
+      }).catch(function (error) {
+        failed.push(seq.label + ' (' + error.message + ')')
+        try { fs.unlinkSync(prproj) } catch (ignored) {}
+      }).then(function () { return step(i + 1) })
+    }
+    step(0).then(function () {
+      return imp.activeId ? host.evalHost('srtx_openSequenceById', [imp.activeId]).catch(function () {}) : null
+    }).then(function () {
+      lib.importing = null
+      scan()
+      render()
+      if (failed.length) notify('Importei ' + done + '. Falharam: ' + failed.join('; '), 'error')
+      else notify(done + (done === 1 ? ' transição importada' : ' transições importadas') + ' em “' + category + '” (16:9 e 9:16 separadas).', 'ok')
+    })
+  }
+
+  // ---------- Formato e modo de visualização ----------
+  function refreshSeqAspect() {
+    if (!isTrans || !host.available) return Promise.resolve()
+    return host.evalHost('srtx_activeFrame').then(function (r) {
+      var next = aspectOf(r.width, r.height)
+      next = next === '16x9' || next === '9x16' ? next : null
+      if (next !== lib.seqAspect) {
+        lib.seqAspect = next
+        renderAspect()
+        renderGrid()
+      }
+    }).catch(function () {})
+  }
+
+  function renderAspect() {
+    var box = $('asset-aspect')
+    if (!box) return
+    box.innerHTML = ''
+    var options = [['auto', lib.seqAspect ? 'Da sequência (' + aspectLabel(lib.seqAspect) + ')' : 'Da sequência'], ['16x9', '16:9'], ['9x16', '9:16'], ['all', 'Todos']]
+    options.forEach(function (o) {
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'chip-filter small' + (lib.aspect === o[0] ? ' is-on' : '')
+      b.textContent = o[1]
+      b.title = o[0] === 'auto' ? 'Mostra só as transições do formato da sequência aberta' : o[0] === 'all' ? 'Mostra todos os formatos' : 'Só ' + o[1]
+      b.addEventListener('click', function () {
+        lib.aspect = o[0]
+        try { localStorage.setItem(ASPECT_KEY, o[0]) } catch (error) {}
+        renderAspect()
+        renderGrid()
+      })
+      box.appendChild(b)
+    })
+  }
+
+  function renderViewToggle() {
+    var button = $('asset-view')
+    if (!button) return
+    var list = lib.view === 'list'
+    button.classList.toggle('is-on', list)
+    button.title = list ? 'Ver em grade (miniaturas grandes)' : 'Ver em lista (miniatura menor, nome em destaque)'
+    button.innerHTML = list
+      ? '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" /><rect x="9" y="9" width="4.5" height="4.5" rx="1" /></svg>'
+      : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="3.5" height="3" rx=".8" /><path d="M8 4.5h5.5" /><rect x="2.5" y="10" width="3.5" height="3" rx=".8" /><path d="M8 11.5h5.5" /></svg>'
+  }
+
+  function toggleView() {
+    lib.view = lib.view === 'list' ? 'grid' : 'list'
+    try { localStorage.setItem(VIEW_KEY, lib.view) } catch (error) {}
+    renderViewToggle()
+    renderGrid()
   }
 
   // ---------- Pastas da biblioteca ----------
@@ -937,7 +1477,9 @@
         b.type = 'button'
         b.className = 'chip-filter small' + (current === m[0] ? ' is-on' : '')
         b.textContent = m[1]
-        b.title = m[0] === 'normal' ? 'Na agulha, com a duração do arquivo' : 'Do tamanho da seleção (ou In/Out), acima de tudo, cobrindo o quadro, com modo ' + (m[0] === 'tela' ? 'Tela' : 'Adição')
+        b.title = isTrans
+          ? 'Pico na agulha, acima de tudo, cobrindo o quadro' + (m[0] === 'normal' ? '' : ', com modo ' + (m[0] === 'tela' ? 'Tela' : 'Adição'))
+          : m[0] === 'normal' ? 'Na agulha, com a duração do arquivo' : 'Do tamanho da seleção (ou In/Out), acima de tudo, cobrindo o quadro, com modo ' + (m[0] === 'tela' ? 'Tela' : 'Adição')
         b.addEventListener('click', function () {
           setCategoryMode(selected, m[0])
           renderCategories()
@@ -968,7 +1510,7 @@
   function renderRootToggle() {
     var box = $('asset-root-toggle')
     box.innerHTML = ''
-    var roots = lib.roots.filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
+    var roots = scanRoots().filter(function (r) { return lib.categories.some(function (c) { return c.root === r }) })
     box.hidden = roots.length < 2
     var current = currentRoot()
     roots.forEach(function (root) {
@@ -994,19 +1536,25 @@
     if (observer) observer.disconnect()
     var grid = $('asset-grid')
     grid.innerHTML = ''
+    grid.classList.toggle('is-list', lib.view === 'list')
     var empty = $('asset-empty')
     var items = currentItems()
     if (!lib.categories.length) {
       empty.hidden = false
-      empty.textContent = lib.roots.length
+      empty.textContent = isTrans
+        ? 'Nenhuma transição ainda. Abra o projeto com as transições e clique em “Do projeto aberto”, ou salve uma seleção da timeline.'
+        : lib.roots.length
         ? 'Nenhuma animação encontrada nas pastas escolhidas.'
         : 'Escolha a pasta das suas animações em “Pastas…”.'
       return
     }
     empty.hidden = items.length > 0
-    empty.textContent = lib.query ? 'Nada encontrado para “' + lib.query + '”.' : 'Nada aqui ainda.'
+    empty.textContent = lib.query ? 'Nada encontrado para “' + lib.query + '”.'
+      : isTrans && activeAspect() ? 'Nenhuma transição ' + aspectLabel(activeAspect()) + ' aqui. Troque o formato acima.' : 'Nada aqui ainda.'
     var showCategory = !!lib.query || lib.category === ALL || lib.category === FAVORITES
     var fragment = document.createDocumentFragment()
+    lib.itemsByFile = {}
+    items.forEach(function (item) { lib.itemsByFile[item.file] = item })
     items.forEach(function (item) {
       var card = document.createElement('li')
       card.className = 'asset-card is-loading' + (item.template ? ' is-template' : '')
@@ -1063,10 +1611,17 @@
         sub.textContent = clips + (sub.textContent ? ' · ' + sub.textContent : '')
         card.title = item.name + '\nModelo do Premiere (efeitos e áudio juntos)\nClique duplo ou + para colar na agulha'
       }
+      if (isTrans) {
+        var info = transitionInfo(item)
+        var where = showCategory ? item.category + (item.group ? ' · ' + item.group : '') : item.group
+        sub.textContent = [info, where].filter(Boolean).join(' · ')
+        sub.dataset.where = where || ''
+        card.title = item.name + '\n' + (info ? info + '\n' : '') + 'Clique duplo ou + para pôr o pico na agulha'
+      }
 
       card.appendChild(thumb)
       card.appendChild(name)
-      if (sub.textContent) card.appendChild(sub)
+      if (sub.textContent || isTrans) card.appendChild(sub)
       card.addEventListener('mouseenter', function () { startHover(card) })
       card.addEventListener('mouseleave', stopHover)
       card.addEventListener('dblclick', function () { insert(item) })
@@ -1114,6 +1669,7 @@
       }
     }
 
+    renderImport()
     var addBox = $('asset-adding')
     addBox.hidden = !lib.adding
     if (!lib.adding) return
@@ -1123,7 +1679,9 @@
       ? 'Os clipes selecionados na timeline viram um modelo, com efeitos, camadas de ajuste e áudio.'
       : count === 1 ? path.basename(lib.adding.files[0]) : count + ' arquivos'
     $('asset-sel-name-row').hidden = !selection
-    $('asset-adding-hint').textContent = selection
+    $('asset-adding-hint').textContent = selection && isTrans
+      ? 'Antes de salvar, deixe a agulha no pico (no corte): ao aplicar, esse ponto cai exatamente na agulha. Sem isso, o pico é o meio.'
+      : selection
       ? 'Ao inserir, os clipes entram na agulha em trilhas livres acima da V1 e da A1.'
       : 'O arquivo é copiado para a pasta da categoria. Nada é sobrescrito.'
     var select = $('asset-add-cat')
@@ -1144,12 +1702,15 @@
 
   function render() {
     renderCategories()
+    renderAspect()
+    renderViewToggle()
     renderGrid()
     renderPanels()
   }
 
   function refreshTracks() {
     var select = $('asset-track')
+    if (!select) return
     var saved = '-1'
     try { saved = localStorage.getItem(TRACK_KEY) || '-1' } catch (error) {}
     var fill = function (count) {
@@ -1171,6 +1732,13 @@
   }
 
   function demo() {
+    if (isTrans) {
+      var demoTrans = { 'Zoom · 16x9 Horizontal': ['Zoom In Rápido', 'Zoom Out Blur'], 'Zoom · 9x16 Vertical': ['Zoom In Rápido (9x16)'], Glitch: ['Glitch RGB · 03', 'Light Leak Laranja'] }
+      lib.categories = Object.keys(demoTrans).map(function (name) {
+        return { name: name, order: name, dir: '', mediaDir: '', root: '', groups: [], items: demoTrans[name].map(function (n) { return { name: n, file: '/demo/' + name + '/' + n + '.mov', group: '' } }) }
+      })
+      return
+    }
     var names = { 'Money Numbers': ['100MIL', '150MIL', '200MIL', '500MIL'], Names: ['André', 'JuanOrtega'], Objects: ['Hamburguesa', 'globos'] }
     lib.categories = Object.keys(names).map(function (name) {
       return { name: name, order: name, dir: '', mediaDir: '', root: '', groups: [], items: names[name].map(function (n) { return { name: n, file: '/demo/' + name + '/' + n + '.mov', group: '' } }) }
@@ -1183,14 +1751,28 @@
       if (host.available) {
         lib.roots = loadRoots()
         if (lib.roots.length && !localStorage.getItem(ROOTS_KEY)) saveRoots()
-        addOverlayRoot()
+        if (!isTrans) addOverlayRoot()
         scan()
       } else {
         demo()
       }
+      try { lib.aspect = localStorage.getItem(ASPECT_KEY) || 'auto' } catch (error) {}
+    } else if (isTrans && host.available) {
+      // As pastas da Biblioteca podem ter mudado (categorias de transição novas).
+      scan()
     }
     refreshTracks()
     render()
+    refreshSeqAspect()
+  }
+
+  // Pastas desta aba (a aba Transições lê as da Biblioteca para achar as transições).
+  function rootsList() {
+    if (!lib.loaded && host.available) {
+      lib.roots = loadRoots()
+      if (!isTrans) addOverlayRoot()
+    }
+    return lib.roots.slice()
   }
 
   function hide() {
@@ -1204,14 +1786,33 @@
       renderCategories()
       renderGrid()
     })
-    $('asset-track').addEventListener('change', function () {
-      try { localStorage.setItem(TRACK_KEY, this.value) } catch (error) {}
-    })
+    if ($('asset-track')) {
+      $('asset-track').addEventListener('change', function () {
+        try { localStorage.setItem(TRACK_KEY, this.value) } catch (error) {}
+      })
+    }
     $('asset-folders').addEventListener('click', function () {
       lib.managing = !lib.managing
       lib.adding = null
+      lib.importing = null
       renderPanels()
     })
+    if ($('asset-view')) $('asset-view').addEventListener('click', toggleView)
+    if ($('asset-import')) {
+      $('asset-import').addEventListener('click', startImport)
+      $('asset-import-go').addEventListener('click', runImport)
+      $('asset-import-cancel').addEventListener('click', function () {
+        if (lib.importing && lib.importing.running) return
+        lib.importing = null
+        renderPanels()
+      })
+      $('asset-import-all').addEventListener('click', function () {
+        if (!lib.importing) return
+        var all = lib.importing.found.every(function (s) { return s.checked })
+        lib.importing.found.forEach(function (s) { s.checked = !all })
+        renderImport()
+      })
+    }
     $('asset-root-add').addEventListener('click', addRoot)
     $('asset-rescan').addEventListener('click', function () {
       scan()
@@ -1235,5 +1836,14 @@
   }
 
   bind()
-  window.SRTXAssets = { show: show, hide: hide, rescan: function () { scan(); render() }, premiereKeys: premiereKeys, pasteJob: pasteJob, ffmpegPath: function () { return findTools().ffmpeg } }
+  return { show: show, hide: hide, rescan: function () { scan(); render() }, roots: rootsList, premiereKeys: premiereKeys, pasteJob: pasteJob, ffmpegPath: function () { return findTools().ffmpeg } }
+  }
+
+  window.SRTXAssets = createLibrary({ prefix: 'asset', key: 'srtx.assets' })
+  window.SRTXTransitions = createLibrary({
+    prefix: 'trans',
+    key: 'srtx.trans',
+    transitions: true,
+    sharedRoots: function () { return window.SRTXAssets.roots() }
+  })
 })()
