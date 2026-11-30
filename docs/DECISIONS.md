@@ -467,3 +467,15 @@ Revogada em 19/11/2026 pela medição do vídeo inteiro (`scripts/benchmark_sync
 - **Modo de mesclagem por script:** propriedade 1 do componente `AE.ADBE Opacity`; valores 0–27 em ordem alfabética dos nomes em inglês (conferido na interface: 14 = Subexposição linear/Adição, 18 = Normal, 22 = Tela).
 - **Marcas separadas:** quando todos os itens de uma categoria estão em subpastas e há 2 ou mais, cada subpasta vira categoria própria ("Money Numbers · Girowin", "· Nuevabet", "· Vodebet"). Categorias ordenadas por pasta da biblioteca e, dentro dela, pela numeração.
 - Miniaturas guardam também o tamanho original do arquivo (cache v4).
+
+## D-035 — Aba Transições: pico na agulha e importação do projeto aberto
+
+**Status:** pedida pelo usuário em 30/11/2026. Conferida só no navegador (modo demonstração); falta validar no Premiere.
+
+- **Uma fábrica, duas abas:** `js/assets.js` exporta `createLibrary(cfg)`; Biblioteca (`asset-…`, `srtx.assets.*`) e Transições (`trans-…`, `srtx.trans.*`) usam o mesmo código. Índice de miniaturas separado (`index-transitions.json`), porque o das transições guarda o pico.
+- **Quem é transição:** pastas próprias da aba (padrão `OneDrive/Vídeos/SRTX/Transições`) + categorias das pastas da Biblioteca com "transi" no nome (Transições, Transitions, Transiciones), ou pastas inteiras com esse nome. Essas categorias deixam de aparecer na Biblioteca.
+- **Pico na agulha:** o item começa em `agulha − pico`. Arquivo: overlay acima de tudo no trecho, cobrindo o quadro, com o modo da categoria. Modelo (.prproj): trilhas acima de tudo no trecho (para as camadas de ajuste pegarem os dois lados do corte), colado com ⌘C/⌘V como os modelos da Biblioteca, e a agulha volta ao pico. Agulha antes do pico: começa no 0 e avisa.
+- **Pico de cada item:** `<arquivo>.srtx.json` com `peak` (manual) > som mais forte (ffmpeg `astats`, janelas de 50 ms, soma de 3) > maior mudança de imagem (`scene`) > meio. Modelos: 1º marcador da sequência > corte entre as imagens de exemplo > meio; em "Salvar seleção", a agulha dentro da seleção é o pico.
+- **Do projeto aberto:** só sequências 16:9 e 9:16, em qualquer resolução (tolerância de 0,03 na razão). Por padrão ("Só a transição"), se a sequência tem itens sem arquivo (camadas de ajuste), saem as imagens de exemplo abaixo da camada mais baixa e o áudio ligado a elas. O nome usa o nome da sequência sem palavras de formato (16x9, HD, 4K, vertical…); nome genérico ("Sequence 03") ganha a pasta do projeto. Repetidos no mesmo formato ganham a resolução e, se preciso, um número. Sequências de até 12 s vêm marcadas. A origem (projeto + id) fica no `.srtx.json`, para não importar duas vezes.
+- **Lista:** alternador grade ↔ lista por aba; na lista, miniatura de 52 px e nome em destaque. Filtro de formato começa em "da sequência aberta".
+

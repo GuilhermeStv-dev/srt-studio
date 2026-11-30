@@ -784,3 +784,68 @@ textarea {
 .split .asset-foot-actions .link { white-space: nowrap; }
 .split > .split-top { grid-column: 1 / -1; }
 .split > .split-top[hidden] { display: none; }
+
+/* ---------- Aba Transições (D-035) ---------- */
+.tab-trans svg { fill: none; }
+.tab-trans.is-active svg { stroke: var(--accent); }
+.search-row { display: flex; align-items: center; gap: 6px; }
+.search-row .search { flex: 1; min-width: 0; }
+.icon-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.icon-toggle:hover { color: var(--text); border-color: var(--accent-line); }
+.icon-toggle.is-on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
+.icon-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+/* Lista: miniatura pequena à esquerda, nome em destaque. */
+.asset-grid.is-list, .split .asset-grid.is-list { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.asset-grid.is-list .asset-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 9px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 4px 6px 4px 4px;
+  border-radius: 8px;
+}
+.asset-grid.is-list .asset-card:hover { background: var(--surface-1); }
+.asset-grid.is-list .asset-thumb { grid-row: 1 / span 2; width: 52px; aspect-ratio: 16 / 10; border-radius: 6px; }
+.asset-grid.is-list .asset-name { align-self: end; font-size: 12.5px; font-weight: 500; padding: 0; }
+.asset-grid.is-list .asset-sub { align-self: start; margin-top: 0; padding: 0; font-size: 10.5px; }
+.asset-grid.is-list .asset-card > .asset-name:last-child { grid-row: 1 / span 2; align-self: center; }
+.asset-grid.is-list .asset-len, .asset-grid.is-list .asset-badge, .asset-grid.is-list .asset-ph { font-size: 7.5px; }
+.asset-grid.is-list .asset-star { top: 1px; right: 1px; width: 16px; height: 16px; }
+.asset-grid.is-list .asset-star svg { width: 10px; height: 10px; }
+.asset-grid.is-list .asset-add { width: 20px; height: 20px; right: 3px; bottom: 3px; }
+.asset-grid.is-list .asset-add svg { width: 10px; height: 10px; }
+
+/* Importar do projeto aberto */
+.import-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-1);
+}
+.import-list label { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.import-list label:hover { background: var(--surface-2, rgba(255, 255, 255, .04)); }
+.import-list input { flex: none; accent-color: var(--accent); }
+.import-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; }
+.import-tag { flex: none; color: var(--text-3); font: 9.5px var(--mono); }
+.import-all { align-self: flex-start; }
+.check { display: flex; align-items: flex-start; gap: 7px; font-size: 11px; color: var(--text-2); cursor: pointer; }
+.check input { flex: none; margin-top: 1px; accent-color: var(--accent); }

@@ -478,9 +478,24 @@ function srtx_ensureTracks(seq, videoCount, audioCount) {
   if (addA) qs.addTracks(0, seq.videoTracks.numTracks, addA, 1, seq.audioTracks.numTracks);
 }
 
-function srtx_saveSelection(prprojPath, thumbBase) {
+// Exporta `count` quadros da sequência ativa entre from e to (segundos), como
+// <base>.f1.png … <base>.fN.png, para o painel montar a miniatura animada.
+function srtx_exportFrames(base, from, to, count) {
+  var n = Math.max(1, Number(count) || 1);
+  app.enableQE();
+  var qs = qe.project.getActiveSequence();
+  var made = 0;
+  for (var i = 0; i < n; i++) {
+    var t = n === 1 ? (from + to) / 2 : from + ((to - from) * (i + 0.5)) / n;
+    try { if (qs.exportFramePNG(String(Math.round(t * SRTX_TICKS_PER_SECOND)), base + '.f' + (i + 1)) === true) made++; } catch (ignored) {}
+  }
+  return made;
+}
+
+function srtx_saveSelection(prprojPath, thumbBase, frames) {
   var seq = app.project.activeSequence;
   if (!seq) return srtx_fail('Nenhuma sequência aberta');
+  var playheadAbs = srtx_seconds(seq.getPlayerPosition());
   var picked = [];
   var from = Infinity;
   var to = -Infinity;
@@ -526,7 +541,9 @@ function srtx_saveSelection(prprojPath, thumbBase) {
     app.project.openSequence(sub.sequenceID);
     srtx_shiftTracks(maxV >= 0 ? -minV : 0, maxA >= 0 ? -minA : 0);
     var thumb = false;
-    if (thumbBase) {
+    if (thumbBase && Number(frames) > 1) {
+      try { thumb = srtx_exportFrames(thumbBase, 0, to - from, frames) > 0; } catch (ignoredFrames) {}
+    } else if (thumbBase) {
       try {
         app.enableQE();
         var mid = Math.round(((to - from) / 2) * SRTX_TICKS_PER_SECOND);
@@ -542,7 +559,12 @@ function srtx_saveSelection(prprojPath, thumbBase) {
       videoTracks: maxV >= 0 ? maxV - minV + 1 : 0,
       audioTracks: maxA >= 0 ? maxA - minA + 1 : 0,
       clips: picked.length,
-      thumb: thumb
+      thumb: thumb,
+      from: from,
+      // Agulha dentro da seleção = pico escolhido pelo usuário (Transições).
+      peak: playheadAbs > from && playheadAbs < to ? playheadAbs - from : null,
+      width: Number(seq.frameSizeHorizontal) || 0,
+      height: Number(seq.frameSizeVertical) || 0
     };
     app.project.deleteSequence(sub);
     app.project.openSequence(original);
@@ -567,16 +589,27 @@ function srtx_freeBase(tracks, first, count, from, to) {
   return -1;
 }
 
-function srtx_prepareTemplate(prprojPath, sequenceId, videoTracks, audioTracks, duration, minVideo) {
+// offset (Transições, D-035): o modelo começa `offset` segundos antes da agulha, para o
+// pico cair nela. aboveAll: as trilhas de vídeo ficam acima de tudo o que há no trecho.
+function srtx_prepareTemplate(prprojPath, sequenceId, videoTracks, audioTracks, duration, minVideo, offset, aboveAll) {
   try {
     var target = app.project.activeSequence;
     if (!target) return srtx_fail('Nenhuma sequência aberta');
     if (!new File(prprojPath).exists) return srtx_fail('Modelo não encontrado: ' + prprojPath);
     var nv = Number(videoTracks) || 0;
     var na = Number(audioTracks) || 0;
-    var at = srtx_seconds(target.getPlayerPosition());
+    var playhead = srtx_seconds(target.getPlayerPosition());
+    var at = playhead - (Number(offset) || 0);
+    var clamped = false;
+    if (at < 0) { at = 0; clamped = true; }
     var end = at + Math.max(0.1, Number(duration) || 1);
-    var vb = srtx_freeBase(target.videoTracks, Math.max(1, Number(minVideo) || 1), nv, at, end);
+    var first = Math.max(1, Number(minVideo) || 1);
+    if (aboveAll === true || aboveAll === 'true') {
+      for (var t = 0; t < target.videoTracks.numTracks; t++) {
+        if (!srtx_trackIsFree(target.videoTracks[t], at, end)) first = Math.max(first, t + 1);
+      }
+    }
+    var vb = srtx_freeBase(target.videoTracks, first, nv, at, end);
     var ab = srtx_freeBase(target.audioTracks, 1, na, at, end);
     if (vb < 0 || ab < 0) return srtx_fail('Não há trilhas livres na agulha para este modelo');
 
@@ -596,7 +629,7 @@ function srtx_prepareTemplate(prprojPath, sequenceId, videoTracks, audioTracks, 
     srtx_shiftTracks(nv ? vb : 0, na ? ab : 0);
     var count = 0;
     srtx_eachClip(tpl, function (clip) { clip.setSelected(true, true); count++; });
-    return srtx_json({ ok: true, template: String(tpl.sequenceID), target: String(target.sequenceID), at: at, videoBase: vb, audioBase: ab, clips: count });
+    return srtx_json({ ok: true, template: String(tpl.sequenceID), target: String(target.sequenceID), at: at, playhead: playhead, clamped: clamped, videoBase: vb, audioBase: ab, clips: count });
   } catch (error) {
     return srtx_fail(error);
   }
@@ -696,16 +729,24 @@ function srtx_motionComponent(clip) {
 // Overlay: do tamanho da seleção (ou In/Out; sem nenhum dos dois, na agulha com a
 // duração do arquivo), acima de tudo no trecho, com o modo de mesclagem escolhido e
 // escalado para cobrir o quadro inteiro (overlay 16:9 em sequência vertical).
-function srtx_insertOverlay(path, blend, duration, hasAudio, srcWidth, srcHeight) {
+// peak (Transições, D-035): segundos do começo do arquivo até o pico. Com ele, o arquivo
+// começa em agulha − pico (o pico cai exatamente na agulha) e ignora a seleção.
+function srtx_insertOverlay(path, blend, duration, hasAudio, srcWidth, srcHeight, peak) {
   try {
     var seq = app.project.activeSequence;
     if (!seq) return srtx_fail('Nenhuma sequência aberta');
     var file = new File(path);
     if (!file.exists) return srtx_fail('Arquivo não encontrado: ' + path);
-    var range = srtx_layerRange(seq);
+    var centered = peak !== undefined && peak !== null && String(peak) !== '' && !isNaN(Number(peak));
+    var clamped = false;
+    var range = centered ? null : srtx_layerRange(seq);
     var fromSelection = !!range;
     if (!range) {
       var at = srtx_seconds(seq.getPlayerPosition());
+      if (centered) {
+        at -= Number(peak);
+        if (at < 0) { at = 0; clamped = true; }
+      }
       var len = Math.max(0.1, Number(duration) || 5);
       range = { from: at, to: at + len, above: 0 };
       for (var t = 0; t < seq.videoTracks.numTracks; t++) if (!srtx_trackIsFree(seq.videoTracks[t], range.from, range.to)) range.above = t + 1;
@@ -760,7 +801,7 @@ function srtx_insertOverlay(path, blend, duration, hasAudio, srcWidth, srcHeight
     var tooShort = fromSelection && srtx_seconds(clip.end) < range.to - 0.05;
     srtx_eachClip(seq, function (c2) { if (c2.isSelected()) c2.setSelected(false, true); });
     clip.setSelected(true, true);
-    return srtx_json({ ok: true, track: base + 1, from: range.from, to: srtx_seconds(clip.end), fromSelection: fromSelection, scale: scaled, tooShort: tooShort });
+    return srtx_json({ ok: true, track: base + 1, from: range.from, to: srtx_seconds(clip.end), fromSelection: fromSelection, scale: scaled, tooShort: tooShort, clamped: clamped });
   } catch (error) {
     return srtx_fail(error);
   }
@@ -1157,6 +1198,159 @@ function srtx_setPlayhead(seconds) {
     var ticks = Math.round(Number(seconds) * SRTX_TICKS_PER_SECOND);
     seq.setPlayerPosition(String(ticks));
     return srtx_json({ ok: true });
+  } catch (error) {
+    return srtx_fail(error);
+  }
+}
+
+
+// ---------- Transições: importar do projeto aberto (D-035) ----------
+
+// Caminho de pastas do projeto até cada item ("Transições/Zoom/16x9").
+function srtx_binPaths() {
+  var paths = {};
+  var walk = function (item, prefix) {
+    for (var i = 0; i < item.children.numItems; i++) {
+      var child = item.children[i];
+      paths[String(child.nodeId)] = prefix;
+      if (child.type === ProjectItemType.BIN) walk(child, prefix ? prefix + '/' + child.name : String(child.name));
+    }
+  };
+  walk(app.project.rootItem, '');
+  return paths;
+}
+
+// Todas as sequências do projeto, com tamanho de quadro e pasta; o painel filtra 16:9 e 9:16.
+function srtx_listProjectSequences() {
+  try {
+    if (!app.project) return srtx_fail('Nenhum projeto aberto');
+    var active = app.project.activeSequence;
+    var paths = srtx_binPaths();
+    var list = [];
+    var seqs = app.project.sequences;
+    for (var i = 0; i < seqs.numSequences; i++) {
+      var s = seqs[i];
+      var bin = '';
+      try { bin = paths[String(s.projectItem.nodeId)] || ''; } catch (ignored) {}
+      var clips = 0;
+      srtx_eachClip(s, function () { clips++; });
+      list.push({
+        id: String(s.sequenceID),
+        name: String(s.name),
+        bin: bin,
+        width: Number(s.frameSizeHorizontal) || 0,
+        height: Number(s.frameSizeVertical) || 0,
+        duration: srtx_seconds(s.end),
+        clips: clips,
+        active: !!active && String(active.sequenceID) === String(s.sequenceID)
+      });
+    }
+    var projectName = String(app.project.name || '').replace(/\.prproj$/i, '');
+    return srtx_json({ ok: true, project: projectName, path: String(app.project.path || ''), activeId: active ? String(active.sequenceID) : '', sequences: list });
+  } catch (error) {
+    return srtx_fail(error);
+  }
+}
+
+function srtx_mediaPath(clip) {
+  try { return clip.projectItem ? String(clip.projectItem.getMediaPath() || '') : ''; } catch (error) { return ''; }
+}
+
+function srtx_nodeId(clip) {
+  try { return clip.projectItem ? String(clip.projectItem.nodeId) : ''; } catch (error) { return ''; }
+}
+
+// Exporta uma sequência de transição como modelo (.prproj + quadros).
+// keepFootage = false: se há camadas de ajuste (itens sem arquivo), as imagens de
+// exemplo abaixo da camada mais baixa saem do modelo (e o áudio ligado a elas).
+// Pico: 1º marcador da sequência; senão o corte entre as imagens de exemplo; senão o meio.
+function srtx_exportTransition(sequenceId, prprojPath, thumbBase, frames, keepFootage) {
+  var src = srtx_findSequence(sequenceId);
+  if (!src) return srtx_fail('Sequência não encontrada');
+  try {
+    app.project.openSequence(src.sequenceID);
+    var seq = app.project.activeSequence;
+    var lowestSynthetic = 999;
+    srtx_eachClip(seq, function (clip, kind, track) {
+      if (kind === 'v' && !srtx_mediaPath(clip)) lowestSynthetic = Math.min(lowestSynthetic, track);
+    });
+    var keep = !(keepFootage === false || keepFootage === 'false') || lowestSynthetic === 999;
+    var dropped = {};
+    var cuts = [];
+    srtx_eachClip(seq, function (clip, kind, track) {
+      if (kind === 'v' && !keep && track < lowestSynthetic && srtx_mediaPath(clip)) {
+        dropped[srtx_nodeId(clip)] = true;
+        cuts.push(srtx_seconds(clip.start), srtx_seconds(clip.end));
+      }
+    });
+    var from = Infinity;
+    var to = -Infinity;
+    var kept = 0;
+    srtx_eachClip(seq, function (clip, kind, track) {
+      var drop = kind === 'v' ? !keep && track < lowestSynthetic && !!srtx_mediaPath(clip) : !keep && !!dropped[srtx_nodeId(clip)];
+      clip.setSelected(!drop, true);
+      if (!drop) {
+        kept++;
+        from = Math.min(from, srtx_seconds(clip.start));
+        to = Math.max(to, srtx_seconds(clip.end));
+      }
+    });
+    if (!kept) return srtx_fail('A sequência “' + src.name + '” está vazia');
+
+    var peak = null;
+    try {
+      if (seq.markers && seq.markers.numMarkers > 0) {
+        var m = srtx_seconds(seq.markers.getFirstMarker().start);
+        if (m >= from && m <= to) peak = m;
+      }
+    } catch (ignoredMarker) {}
+    if (peak === null && cuts.length) {
+      var center = (from + to) / 2;
+      for (var c = 0; c < cuts.length; c++) {
+        var t = cuts[c];
+        if (t > from + 0.01 && t < to - 0.01 && (peak === null || Math.abs(t - center) < Math.abs(peak - center))) peak = t;
+      }
+    }
+    if (peak === null) peak = (from + to) / 2;
+
+    // Miniatura da sequência original (com as imagens de exemplo, mostra o efeito).
+    var thumbs = 0;
+    if (thumbBase) {
+      try { thumbs = srtx_exportFrames(thumbBase, from, to, frames); } catch (ignoredThumb) {}
+    }
+    // O pico também vira a agulha: srtx_saveSelection devolve o pico relativo.
+    seq.setPlayerPosition(String(Math.round(peak * SRTX_TICKS_PER_SECOND)));
+    var info = srtx_parse(srtx_saveSelection(prprojPath, '', 1));
+    if (!info.ok) return srtx_json(info);
+    info.peak = peak - info.from;
+    info.thumbs = thumbs;
+    info.kept = kept;
+    info.droppedFootage = !keep;
+    info.name = String(src.name);
+    srtx_eachClip(seq, function (clip) { if (clip.isSelected()) clip.setSelected(false, true); });
+    return srtx_json(info);
+  } catch (error) {
+    return srtx_fail(error);
+  }
+}
+
+function srtx_openSequenceById(sequenceId) {
+  try {
+    var seq = srtx_findSequence(sequenceId);
+    if (!seq) return srtx_fail('Sequência não encontrada');
+    app.project.openSequence(seq.sequenceID);
+    return srtx_json({ ok: true });
+  } catch (error) {
+    return srtx_fail(error);
+  }
+}
+
+// Formato da sequência ativa, para a aba Transições mostrar só o que serve.
+function srtx_activeFrame() {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return srtx_json({ ok: true, width: 0, height: 0 });
+    return srtx_json({ ok: true, width: Number(seq.frameSizeHorizontal) || 0, height: Number(seq.frameSizeVertical) || 0, id: String(seq.sequenceID) });
   } catch (error) {
     return srtx_fail(error);
   }

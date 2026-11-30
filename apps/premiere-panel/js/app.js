@@ -602,7 +602,7 @@
 
   // ---------- Render geral ----------
   function renderTabs() {
-    var available = { audio: true, texto: state.segments.length > 0, legendas: state.captions.length > 0, tempo: true, camadas: true, biblioteca: true, som: true }
+    var available = { audio: true, texto: state.segments.length > 0, legendas: state.captions.length > 0, tempo: true, camadas: true, biblioteca: true, transicoes: true, som: true }
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (tab) {
       var name = tab.getAttribute('data-tab')
       tab.hidden = !available[name]
@@ -635,7 +635,7 @@
     var primary = $('primary')
     var secondary = $('secondary')
     // As abas Som e Biblioteca não usam o botão principal: cada item tem o próprio "inserir".
-    document.querySelector('.cta-slot').hidden = state.tab === 'som' || state.tab === 'biblioteca' || state.tab === 'camadas' || state.tab === 'tempo'
+    document.querySelector('.cta-slot').hidden = state.tab === 'som' || state.tab === 'biblioteca' || state.tab === 'transicoes' || state.tab === 'camadas' || state.tab === 'tempo'
     secondary.hidden = true
     primary.disabled = state.busy
     secondary.disabled = state.busy
@@ -692,11 +692,13 @@
         var next = tab.getAttribute('data-tab')
         if (state.tab === 'som' && next !== 'som') window.SRTXLibrary.hide()
         if (state.tab === 'biblioteca' && next !== 'biblioteca') window.SRTXAssets.hide()
+        if (state.tab === 'transicoes' && next !== 'transicoes') window.SRTXTransitions.hide()
         state.tab = next
         notice(null)
         render()
         if (next === 'som') window.SRTXLibrary.show()
         if (next === 'biblioteca') window.SRTXAssets.show()
+        if (next === 'transicoes') window.SRTXTransitions.show()
         if (next === 'camadas') window.SRTXLayers.show()
         if (next === 'tempo') window.SRTXTimer.show()
       })

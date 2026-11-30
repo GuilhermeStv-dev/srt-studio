@@ -11,7 +11,7 @@
     <header class="top">
       <img class="mark" src="icons/srtx-48.png" alt="" aria-hidden="true" />
       <span class="brand" title="Painel SRTX">SRTX</span>
-      <span class="build" id="build">b25</span>
+      <span class="build" id="build">b26</span>
       <button class="timer-chip" id="timer-chip" type="button" title="Cronômetro: abrir a aba Tempo" hidden>
         <i class="dot"></i><span id="timer-chip-step"></span><span class="timer-chip-time" id="timer-chip-time"></span>
       </button>
@@ -34,6 +34,9 @@
       </button>
       <button class="tab tab-sound tab-assets" data-tab="biblioteca" type="button" role="tab" title="Biblioteca de animações">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" /><path d="M11.25 9.25v4M9.25 11.25h4" /></svg><span class="tab-label">Biblioteca</span>
+      </button>
+      <button class="tab tab-sound tab-assets tab-trans" data-tab="transicoes" type="button" role="tab" title="Transições: o pico entra na agulha">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3.5" width="6" height="9" rx="1.3" /><rect x="8.2" y="3.5" width="6" height="9" rx="1.3" /><path d="M8 1.5v13" /></svg><span class="tab-label">Transições</span>
       </button>
       <button class="tab tab-sound" data-tab="som" type="button" role="tab" title="Sons">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V3.5l7-1.5V10.5" /><circle cx="4.5" cy="12" r="1.8" /><circle cx="11.5" cy="10.5" r="1.8" /></svg><span class="tab-label">Som</span>
@@ -255,6 +258,85 @@
             <button type="button" class="link" id="asset-save-sel" title="Guardar os clipes selecionados na timeline (com efeitos e áudio) como modelo">Salvar seleção</button>
             <button type="button" class="link" id="asset-add" title="Guardar um arquivo de animação na biblioteca">+ Arquivo</button>
             <button type="button" class="link" id="asset-folders" title="Escolher as pastas da biblioteca">Pastas…</button>
+          </span>
+        </div>
+        </div>
+      </section>
+
+      <section class="view sound assets split" data-view="transicoes" hidden>
+        <div class="segmented split-top" id="trans-root-toggle" role="radiogroup" aria-label="Pasta" hidden></div>
+        <nav class="side" id="trans-cats"></nav>
+        <div class="main">
+        <div class="sound-head">
+          <div class="search-row">
+            <label class="search">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+              <input id="trans-search" type="search" placeholder="Buscar transição… (ex.: zoom, glitch)" spellcheck="false" />
+            </label>
+            <button type="button" class="icon-toggle" id="trans-view" title="Ver em lista"></button>
+          </div>
+          <div class="chips" id="trans-aspect" role="radiogroup" aria-label="Formato"></div>
+          <div class="chips asset-mode" id="trans-mode" hidden></div>
+          <div class="chips" id="trans-groups" hidden></div>
+        </div>
+
+        <div class="card asset-panel" id="trans-importing" hidden>
+          <h3>Transições do projeto aberto</h3>
+          <small id="trans-import-title"></small>
+          <ul class="import-list" id="trans-import-list"></ul>
+          <button type="button" class="link import-all" id="trans-import-all">Marcar/desmarcar todas</button>
+          <label class="field">
+            <span>Categoria</span>
+            <input type="text" id="trans-import-cat" class="text-input" placeholder="Nome do pacote (ex.: nome do projeto)" />
+          </label>
+          <label class="check">
+            <input type="checkbox" id="trans-import-clean" checked />
+            <span>Só a transição: tirar as imagens de exemplo que ficam embaixo das camadas de ajuste</span>
+          </label>
+          <small>Cada sequência vira um modelo com nome próprio, separado em 16x9 Horizontal e 9x16 Vertical. O pico é o 1º marcador da sequência; sem marcador, o corte entre as imagens de exemplo; senão, o meio.</small>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="trans-import-cancel">Cancelar</button>
+            <button type="button" class="chip" id="trans-import-go">Importar</button>
+          </div>
+        </div>
+
+        <div class="card asset-panel" id="trans-manage" hidden>
+          <h3>Pastas de transições</h3>
+          <small>Cada pasta dentro destas vira uma categoria. As categorias com “Transições” no nome que estão nas pastas da Biblioteca também aparecem aqui.</small>
+          <ul class="asset-roots" id="trans-roots"></ul>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="trans-root-add">Adicionar pasta…</button>
+            <button type="button" class="ghost small" id="trans-rescan">Ler de novo</button>
+          </div>
+        </div>
+
+        <div class="card asset-panel" id="trans-adding" hidden>
+          <h3>Guardar transição</h3>
+          <small id="trans-adding-title"></small>
+          <label class="field" id="trans-sel-name-row" hidden>
+            <span>Nome da transição</span>
+            <input type="text" id="trans-sel-name" class="text-input" placeholder="Ex.: Zoom In Rápido 16x9" />
+          </label>
+          <label class="field">
+            <span>Categoria</span>
+            <select id="trans-add-cat"></select>
+          </label>
+          <input type="text" id="trans-new-cat" class="text-input" placeholder="Nome da categoria nova" hidden />
+          <small id="trans-adding-hint">O arquivo é copiado para a pasta da categoria. Nada é sobrescrito.</small>
+          <div class="asset-panel-actions">
+            <button type="button" class="ghost small" id="trans-add-cancel">Cancelar</button>
+            <button type="button" class="chip" id="trans-add-save">Guardar</button>
+          </div>
+        </div>
+
+        <ol class="asset-grid" id="trans-grid"></ol>
+        <div class="sound-empty" id="trans-empty" hidden></div>
+        <div class="sound-foot">
+          <span class="asset-foot-actions">
+            <button type="button" class="link" id="trans-import" title="Trazer as sequências 16:9 e 9:16 do projeto aberto no Premiere">Do projeto aberto</button>
+            <button type="button" class="link" id="trans-save-sel" title="Guardar os clipes selecionados como transição (deixe a agulha no pico)">Salvar seleção</button>
+            <button type="button" class="link" id="trans-add" title="Guardar um arquivo de transição (.mov, .mp4…)">+ Arquivo</button>
+            <button type="button" class="link" id="trans-folders" title="Escolher as pastas de transições">Pastas…</button>
           </span>
         </div>
         </div>

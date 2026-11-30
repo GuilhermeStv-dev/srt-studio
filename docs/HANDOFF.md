@@ -6,6 +6,13 @@ O SRT Studio já possui fluxo funcional de ponta a ponta: mídia local → `fast
 
 Repositório: `GuilhermeStv-dev/srt-studio`. A `main` é o estado estável; mudanças devem usar branch + PR.
 
+Checkpoint de 2026-11-30 (D-035, branch `ai/transitions-tab`, base `ai/asset-library`):
+
+- nova aba **Transições** no painel: pico da transição exatamente na agulha (como o Animation Composer), "Do projeto aberto" (sequências 16:9 e 9:16 viram modelos com nome reconhecível), filtro de formato e visualização em lista;
+- a Biblioteca virou fábrica (`createLibrary`) usada pelas duas abas; categorias de transição saíram da Biblioteca;
+- nada foi testado dentro do Premiere: só sintaxe e a interface no navegador;
+- próximo passo: o usuário abrir o projeto com as transições, clicar em "Do projeto aberto", importar e aplicar algumas em 16:9 e 9:16. Conferir: (1) se o pico cai na agulha; (2) se "Só a transição" tirou só as imagens de exemplo; (3) os nomes. Se o pico de um pacote estiver deslocado, marcar o pico com um marcador nas sequências do projeto e importar de novo.
+
 Checkpoint de 2026-11-19 (D-025/D-026):
 
 - terceiro teste no Premiere: "100, 200" fora do lugar, "Y" com 2 frames. Viraram regras gerais (números pela forma falada, mínimo 3 frames, conjunções);
