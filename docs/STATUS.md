@@ -151,6 +151,12 @@ Cada novo corte considerado ruim deve virar uma fixture mínima antes de alterar
 - [x] validado dentro do Premiere pelo usuário (fluxo de legendas)
 - [x] aba **Som**: biblioteca de efeitos e músicas (`js/library.js`) com busca, categorias, prévia e inserção na agulha (`srtx_insertSound`, overwrite na trilha escolhida ou na primeira livre). Pasta da biblioteca: localStorage, senão `%APPDATA%\SRTX\sound-library.json`
 - [ ] validar a aba Som dentro do Premiere
+- [x] aba **Transições** (D-035, b26): mesmo código da Biblioteca (`createLibrary` em `js/assets.js`, prefixo `trans-`); o item entra com o **pico na agulha** (arquivo: `srtx_insertOverlay(..., peak)`; modelo: `srtx_prepareTemplate(..., offset, aboveAll)` + agulha devolvida ao pico), acima de tudo no trecho
+- [x] pico automático: arquivos pelo som mais forte (`astats`) ou, sem som, pela maior mudança de imagem (`scene`); modelos pelo 1º marcador, pelo corte entre as imagens de exemplo ou pela agulha ao "Salvar seleção"; `<arquivo>.srtx.json` com `peak` sobrescreve
+- [x] "Do projeto aberto": lista as sequências 16:9 e 9:16 (qualquer resolução) do projeto, dá nome reconhecível (pasta + nome, sem "16x9/HD/4K"; repetidos ganham HD/4K/número), guarda em `OneDrive/Vídeos/SRTX/Transições/<N. Projeto>/<16x9 Horizontal | 9x16 Vertical>` com miniatura animada de 8 quadros; não importa duas vezes a mesma sequência
+- [x] categorias com "transi" no nome (ou pastas inteiras) saem da Biblioteca e aparecem em Transições; filtro de formato (da sequência aberta / 16:9 / 9:16 / todos) e alternador grade ↔ lista (miniatura menor, nome em destaque)
+- [x] interface conferida no navegador (modo demonstração); funções do `host.jsx` só com checagem de sintaxe
+- [ ] validar a aba Transições dentro do Premiere (importar do projeto, pico na agulha em 16:9 e 9:16)
 - [ ] empacotar `.zxp` assinado e instalar junto com o SRTX
 
 ### Ícone "Sx"

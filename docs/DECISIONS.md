@@ -401,3 +401,81 @@ Revogada em 19/11/2026 pela medição do vídeo inteiro (`scripts/benchmark_sync
 **Como:** o usuário exporta uma vez, do próprio Premiere, um modelo `.mogrt` com uma legenda no estilo dele (Export As Motion Graphics Template → Local Templates Folder). O painel lista os `.mogrt` de `%APPDATA%\Adobe\Common\Motion Graphics Templates` (mais recentes primeiro) e, em "Clipes de texto", insere cada legenda como um clipe desse modelo (`Sequence.importMGT`), troca o texto (`textEditValue` no parâmetro de texto do Essential Graphics, ou a string direto em modelos do After Effects) e ajusta o fim do clipe ao fim da legenda. A trilha é a de vídeo mais alta livre em todo o trecho; se nenhuma estiver livre, uma nova é criada (QE `addTracks`). Inserção em lotes de 12 para mostrar progresso. O SRT continua sendo gravado em `SRTX Legendas` como arquivo de referência. "Legenda nativa" (D-027) continua disponível como opção.
 
 **Segurança:** ExtendScript não tem `JSON.parse`; `srtx_parse` valida o texto com a regra do json2.js (só JSON) antes de avaliar.
+
+## D-029 — Aba Biblioteca: animações prontas e modelos salvos do Premiere
+
+**Status:** pedida pelo usuário em 28/11/2026 ("tornar o SRTX um plugin mais completo", sem sair do Premiere para buscar money numbers, nomes, objetos e vinhetas). Testada no Premiere 2027 (Mac).
+
+**Arquivos prontos:** a aba lê pastas escolhidas pelo usuário (padrão: `OneDrive/Videos/1. After Effects/After Effects`). Cada subpasta vira categoria; quando há `Uploads`, só ela é lida (ignora `.aep`, Auto-Save, previews). Miniatura = tira de 8 quadros gerada pelo ffmpeg, recortada na área com alpha (os `.mov` QuickTime Animation não tocam no CEF), em cache em `<dados do usuário>/SRTX/asset-thumbs`. Inserção na agulha com `overwriteClip`, na primeira trilha livre acima da V1; se o arquivo tem som, a trilha de áudio de mesmo número também precisa estar livre. Sem ffmpeg, as miniaturas somem e a inserção continua.
+
+**Modelos do Premiere (“Salvar seleção”):** muitos modelos do usuário são camadas de ajuste com Transformar/Lumetri/Vinheta, MOGRT e áudio — nada disso pode ser recriado por script. Por isso:
+- salvar: `createSubsequence` no trecho da seleção, remove o que não estava selecionado, desce os clipes para V1/A1 (QE `moveToTrack(dv, da, '0')`), `exportAsProject` para `<categoria>/<nome>.prproj` + `<nome>.srtx.json` (id da sequência, duração, nº de trilhas) + quadro PNG;
+- inserir: `importSequences` do `.prproj`, cria trilhas que faltarem, sobe os clipes para a primeira faixa livre a partir da V2/A2, seleciona tudo e o painel manda ⌘C nela e ⌘V na sequência de trabalho (Shift+3 antes, para focar a timeline). O Premiere cola cada clipe **na mesma trilha de onde copiou** (o alvo de trilha é ignorado — conferido), por isso o deslocamento é feito no modelo antes de copiar. A cópia temporária é apagada no fim.
+- o atalho usa `osascript`/System Events no Mac (exige o Premiere em Acessibilidade) e `SendKeys` no PowerShell no Windows (não testado ainda).
+
+**Limites:** os `.prproj` guardam caminhos absolutos da mídia (Mac e PC diferentes precisam relinkar); atalho Shift+3 customizado pelo usuário quebra a colagem.
+
+## D-030 — Aba Camadas: ajuste, Transformar, marca d'água no tamanho da seleção
+
+**Status:** pedida pelo usuário em 28/11/2026 (inspirada no painel Shortcut que ele usa). Testada no Premiere 2027 (Mac) pelos botões do painel.
+
+- **Trecho:** clipes selecionados ou, sem seleção, o In/Out. A camada vai na primeira trilha livre **acima de tudo o que existe no trecho**, para a camada de ajuste afetar todos os clipes abaixo.
+- **Camada de ajuste:** script não cria camada de ajuste. O painel leva `assets/adjustment-layer.prproj` (uma camada de ajuste 1080x1920 tirada do projeto-padrão do usuário); na primeira vez é importada (`importSequences`), e o item vai para `SRTX Camadas` se for novo. Inserção com `overwriteClip` e fim ajustado ao fim do trecho.
+- **Ajuste + Transformar:** igual, e o efeito entra por QE (`getVideoEffectByName('Transformar' | 'Transform')` + `addVideoEffect`).
+- **Marca d'água e outras camadas salvas:** mesmo caminho dos modelos (D-029), guardados em `<dados do usuário>/SRTX/layers`. Colados no começo do trecho, acima de tudo, e esticados até o fim (`srtx_stretchPasted`). Posição/escala/opacidade vêm junto porque é colagem do próprio Premiere.
+- **Atalhos:** print do quadro na agulha (QE `exportFramePNG` → `<pasta do projeto>/SRTX Prints`, importado no bin `SRTX Prints`) e fechar as outras sequências.
+- **Colagem mais robusta:** `pasteJob` espera mais e, se nada colar, seleciona o modelo de novo e tenta uma segunda vez antes de desistir; sempre apaga a cópia temporária.
+
+**Limite:** a camada de ajuste do modelo é 1080x1920; em sequência de outro tamanho, recriar o modelo a partir de uma camada daquele tamanho.
+
+## D-031 — Som: "Salvar da timeline" (trecho cortado ou conjunto de efeitos)
+
+**Status:** pedida pelo usuário em 28/11/2026. Testada no Premiere 2027 (Mac) com 6 efeitos da sequência ASSETS.
+
+- `srtx_captureAudio` devolve os clipes de áudio selecionados: arquivo, ponto de entrada na fonte, duração, posição na timeline e volume (Nível do componente Volume; 0,1778 = 0 dB → dB = 20·log10(v) + 15). Clipes sem arquivo ou com velocidade alterada ficam de fora e são avisados.
+- O painel gera **um `.wav` (48 kHz, estéreo, 16 bit)** com o ffmpeg: cada clipe cortado (`-ss`/`-t`), no volume dele, atrasado até a posição relativa (`adelay`) e somado sem normalizar (`amix normalize=0`), igual ao que o Premiere toca. Vai para a categoria escolhida da biblioteca de sons (ou uma nova), sem sobrescrever.
+- Por que arquivo e não modelo colado (D-029): som não tem efeito visual a preservar; um arquivo tem prévia na aba Som e entra na agulha na hora, sem ⌘C/⌘V.
+- **Não entram:** keyframes de volume (usa o valor estático), ganho do clipe (Clip Gain), volume de canal e efeitos de áudio.
+
+## D-032 — Botão "Novo vídeo" (aba Camadas → Atalhos)
+
+**Status:** pedido pelo usuário em 28/11/2026. Testado no Mac: criou, abriu no Premiere, depois o teste foi fechado e apagado.
+
+- Clientes = pastas de `OneDrive/Videos/2. Premiere Pro` que têm `###` (o usuário hoje só atende a NuevaBet; é o padrão e a escolha fica salva).
+- Destino: `<Cliente>/[<ano>/]<MM. Mês>/<N>. <nome>` (mês atual, criado se faltar; `<ano>` só se o cliente usa pasta de ano). `N` = maior número já usado no mês + 1.
+- Copia a `###` sem `.DS_Store`, Auto-Save, Audio Previews, `SRTX Prints` e backups `*.prproj (data)`, sem sobrescrever nada. Troca `[Nome do Vídeo]` no nome de arquivos/pastas (normalizando NFC — o Mac guarda "í" decomposto) e renomeia o `.prproj` para `<Prefixo> - <nome>.prproj`, com o prefixo tirado dos projetos já feitos do cliente ("Nuevabet").
+- Abre o projeto com `app.openDocument` (fica aberto junto com o atual).
+
+## D-033 — Aba Tempo: cronômetro por etapa
+
+**Status:** pedida pelo usuário em 28/11/2026 (inspirada na ferramenta que a Natasha mostra no curso). Testada no Mac.
+
+- O vídeo é o projeto aberto no Premiere (`app.project.path`, lido a cada 5 s). Etapas editáveis (padrão: Decupagem, Corte, Legenda, Sound design, Cor, Exportação); "Concluir etapa" marca a atual e passa para a próxima não concluída.
+- Conta só com um programa de edição na frente (Premiere, After Effects, Audition, Media Encoder, Photoshop) e com mouse/teclado usados nos últimos N minutos (padrão 3). Quando passa do limite, o tempo parado que já tinha sido contado é descontado.
+- Sinais sem permissão extra: Mac `lsappinfo` + `ioreg HIDIdleTime` num laço de shell a cada 2 s; Windows um PowerShell aberto com `GetForegroundWindow` + `GetLastInputInfo` (não testado).
+- **Onde fica (decisão do usuário, 28/11/2026):** um arquivo só no OneDrive, `Vídeos/SRTX/tempos.json`, que sincroniza Mac e PC e tem backup — nada espalhado pelas pastas dos vídeos e sem planilha. Sem OneDrive, cai em `<dados do usuário>/SRTX/tempos.json`. Vídeos identificados pelo nome do `.prproj` normalizado em NFC (o Mac decompõe acentos), para bater nos dois computadores. Ao gravar, junta com o que está no arquivo (fica a versão mexida por último de cada vídeo); ligado/pausado é por computador (localStorage). Projeto só aberto, sem tempo nem etapa marcada, não é gravado.
+- **"Não faço"** por etapa em cada vídeo: a etapa pulada sai do total, das médias e do "Concluir etapa".
+- **Histórico** na própria aba: média por vídeo, média de cada etapa (só vídeos que fizeram), vídeos agrupados por mês (concluídos com ✓), clique abre o tempo de cada etapa. Chip no topo do painel mostra etapa e tempo em qualquer aba.
+- Limite: só conta com o painel SRTX aberto no Premiere.
+
+## D-034 — Biblioteca: "Inserir como overlay" e marcas separadas
+
+**Status:** pedida pelo usuário em 28/11/2026 (overlays do curso Box do Editor). Testada no Mac com os VHS.
+
+- **Pasta:** `OneDrive/Videos/13. Overlays/<N. Módulo>` (criada com os 9 módulos do curso). Entra sozinha na Biblioteca uma vez (qualquer pasta de Vídeos com "overlay" no nome).
+- **Modo por categoria** ("Inserir como": Normal | Overlay · Tela | Overlay · Adição), guardado no painel; pastas com "overlay" no caminho começam em Tela. Overlay entra do tamanho da seleção (ou In/Out; sem nada, na agulha com a duração do arquivo), na primeira trilha livre acima de tudo no trecho (e com a trilha de áudio de mesmo número livre, se o arquivo tem som), com o modo de mesclagem aplicado e escalado para cobrir o quadro (`max(quadro/arquivo)`, ex.: 1920x1080 em 1080x1920 → 177,8%).
+- **Modo de mesclagem por script:** propriedade 1 do componente `AE.ADBE Opacity`; valores 0–27 em ordem alfabética dos nomes em inglês (conferido na interface: 14 = Subexposição linear/Adição, 18 = Normal, 22 = Tela).
+- **Marcas separadas:** quando todos os itens de uma categoria estão em subpastas e há 2 ou mais, cada subpasta vira categoria própria ("Money Numbers · Girowin", "· Nuevabet", "· Vodebet"). Categorias ordenadas por pasta da biblioteca e, dentro dela, pela numeração.
+- Miniaturas guardam também o tamanho original do arquivo (cache v4).
+
+## D-035 — Aba Transições: pico na agulha e importação do projeto aberto
+
+**Status:** pedida pelo usuário em 30/11/2026. Conferida só no navegador (modo demonstração); falta validar no Premiere.
+
+- **Uma fábrica, duas abas:** `js/assets.js` exporta `createLibrary(cfg)`; Biblioteca (`asset-…`, `srtx.assets.*`) e Transições (`trans-…`, `srtx.trans.*`) usam o mesmo código. Índice de miniaturas separado (`index-transitions.json`), porque o das transições guarda o pico.
+- **Quem é transição:** pastas próprias da aba (padrão `OneDrive/Vídeos/SRTX/Transições`) + categorias das pastas da Biblioteca com "transi" no nome (Transições, Transitions, Transiciones), ou pastas inteiras com esse nome. Essas categorias deixam de aparecer na Biblioteca.
+- **Pico na agulha:** o item começa em `agulha − pico`. Arquivo: overlay acima de tudo no trecho, cobrindo o quadro, com o modo da categoria. Modelo (.prproj): trilhas acima de tudo no trecho (para as camadas de ajuste pegarem os dois lados do corte), colado com ⌘C/⌘V como os modelos da Biblioteca, e a agulha volta ao pico. Agulha antes do pico: começa no 0 e avisa.
+- **Pico de cada item:** `<arquivo>.srtx.json` com `peak` (manual) > som mais forte (ffmpeg `astats`, janelas de 50 ms, soma de 3) > maior mudança de imagem (`scene`) > meio. Modelos: 1º marcador da sequência > corte entre as imagens de exemplo > meio; em "Salvar seleção", a agulha dentro da seleção é o pico.
+- **Do projeto aberto:** só sequências 16:9 e 9:16, em qualquer resolução (tolerância de 0,03 na razão). Por padrão ("Só a transição"), se a sequência tem itens sem arquivo (camadas de ajuste), saem as imagens de exemplo abaixo da camada mais baixa e o áudio ligado a elas. O nome usa o nome da sequência sem palavras de formato (16x9, HD, 4K, vertical…); nome genérico ("Sequence 03") ganha a pasta do projeto. Repetidos no mesmo formato ganham a resolução e, se preciso, um número. Sequências de até 12 s vêm marcadas. A origem (projeto + id) fica no `.srtx.json`, para não importar duas vezes.
+- **Lista:** alternador grade ↔ lista por aba; na lista, miniatura de 52 px e nome em destaque. Filtro de formato começa em "da sequência aberta".
+
