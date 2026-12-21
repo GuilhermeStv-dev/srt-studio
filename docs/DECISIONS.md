@@ -457,6 +457,7 @@ Revogada em 19/11/2026 pela medição do vídeo inteiro (`scripts/benchmark_sync
 - **"Não faço"** por etapa em cada vídeo: a etapa pulada sai do total, das médias e do "Concluir etapa".
 - **Histórico** na própria aba: média por vídeo, média de cada etapa (só vídeos que fizeram), vídeos agrupados por mês (concluídos com ✓), clique abre o tempo de cada etapa. Chip no topo do painel mostra etapa e tempo em qualquer aba.
 - Limite: só conta com o painel SRTX aberto no Premiere.
+- **Adendo 21/12/2026 (pedido do usuário, b27):** nova etapa padrão **Pós-produção** (efeitos visuais), antes da Cor; arquivos antigos ganham a etapa uma vez só (`migrations.postProduction`), e se o usuário apagá-la em "Etapas e pausa…" ela não volta. Nova lista **"Normalmente não faço"** (`offSteps`, padrão: Cor) em "Etapas e pausa…": essas etapas já entram como "Não faço" em cada vídeo, uma vez por vídeo (`offApplied`) e só se ainda não têm tempo nem conclusão; "Vou fazer" continua valendo por vídeo. Vídeos concluídos não mudam. Arquivo passa a `version: 3`.
 
 ## D-034 — Biblioteca: "Inserir como overlay" e marcas separadas
 

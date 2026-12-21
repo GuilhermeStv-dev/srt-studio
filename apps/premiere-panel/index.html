@@ -11,7 +11,7 @@
     <header class="top">
       <img class="mark" src="icons/srtx-48.png" alt="" aria-hidden="true" />
       <span class="brand" title="Painel SRTX">SRTX</span>
-      <span class="build" id="build">b26</span>
+      <span class="build" id="build">b27</span>
       <button class="timer-chip" id="timer-chip" type="button" title="Cronômetro: abrir a aba Tempo" hidden>
         <i class="dot"></i><span id="timer-chip-step"></span><span class="timer-chip-time" id="timer-chip-time"></span>
       </button>
@@ -153,7 +153,10 @@
         <div class="card asset-panel" id="timer-settings" hidden>
           <h3>Etapas</h3>
           <small>Uma por linha, na ordem do seu trabalho.</small>
-          <textarea id="timer-steps-edit" class="text-input timer-textarea" rows="6"></textarea>
+          <textarea id="timer-steps-edit" class="text-input timer-textarea" rows="7"></textarea>
+          <h3>Normalmente não faço</h3>
+          <small>Já entra como “Não faço” em cada vídeo novo, fora do total e das médias. Num vídeo em que fizer, é só tocar em “Vou fazer”.</small>
+          <div class="switches" id="timer-off-list"></div>
           <label class="field">
             <span>Pausar depois de parado por</span>
             <select id="timer-idle">
