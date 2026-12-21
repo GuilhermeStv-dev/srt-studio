@@ -17,11 +17,15 @@
   var os = host.nodeRequire('os')
   var childProcess = host.nodeRequire('child_process')
 
-  var DEFAULT_STEPS = ['Decupagem', 'Corte', 'Legenda', 'Sound design', 'Cor', 'Exportação']
+  var POST = 'Pós-produção' // efeitos visuais, animações, motion
+  var DEFAULT_STEPS = ['Decupagem', 'Corte', 'Legenda', 'Sound design', POST, 'Cor', 'Exportação']
+  var DEFAULT_OFF = ['Cor'] // etapas que normalmente não faço: já entram puladas em cada vídeo novo
   var EDIT_APPS = /premiere|after effects|audition|media encoder|photoshop/i
 
   var data = {
     steps: DEFAULT_STEPS.slice(),
+    offSteps: DEFAULT_OFF.slice(),
+    migrations: {},
     idleMinutes: 3,
     running: false,
     videos: {} // chave = nome do .prproj: {name, path, steps: {etapa: segundos}, done, skipped, current, updated, finished}
@@ -102,9 +106,42 @@
       if (saved) live.dirty = true
     }
     if (saved && saved.steps && saved.steps.length) data.steps = saved.steps
+    if (saved && saved.migrations) data.migrations = saved.migrations
+    if (saved && Array.isArray(saved.offSteps)) data.offSteps = saved.offSteps
+    migrate(!!saved)
     if (saved && saved.idleMinutes) data.idleMinutes = saved.idleMinutes
     if (saved && saved.videos) data.videos = rekey(saved.videos)
     try { data.running = localStorage.getItem(RUNNING_KEY) === '1' } catch (error) {}
+  }
+
+  // Arquivos de versões anteriores: entra a etapa Pós-produção (antes da Cor) uma vez só;
+  // se depois ela for apagada em "Etapas e pausa…", não volta.
+  function migrate(fromFile) {
+    if (!data.migrations.postProduction) {
+      data.migrations.postProduction = true
+      if (data.steps.indexOf(POST) === -1) {
+        var at = data.steps.indexOf('Cor')
+        if (at === -1) at = data.steps.indexOf('Exportação')
+        if (at === -1) at = data.steps.length
+        data.steps.splice(at, 0, POST)
+      }
+      if (fromFile) live.dirty = true
+    }
+    data.offSteps = data.offSteps.filter(function (s) { return data.steps.indexOf(s) !== -1 })
+  }
+
+  // Etapas "normalmente não faço" entram puladas no vídeo, uma vez por vídeo, só se
+  // ainda não houver tempo nem conclusão nelas. Vídeo já concluído não muda.
+  function applyOffSteps(v) {
+    if (v.offApplied || v.finished) return
+    v.offApplied = true
+    data.offSteps.forEach(function (s) {
+      if (!(v.steps[s] >= 1) && !v.done[s]) v.skipped[s] = true
+    })
+    if (v.skipped[v.current]) {
+      var next = data.steps.filter(function (s) { return !v.done[s] && !v.skipped[s] })[0]
+      if (next) v.current = next
+    }
   }
 
   // Antes de gravar, junta com o que está no arquivo (o outro computador pode ter
@@ -128,10 +165,11 @@
       Object.keys(data.videos).forEach(function (k) {
         var v = data.videos[k]
         var used = Object.keys(v.steps || {}).some(function (st) { return v.steps[st] >= 1 }) ||
-          Object.keys(v.done || {}).length || Object.keys(v.skipped || {}).length
+          Object.keys(v.done || {}).length ||
+          Object.keys(v.skipped || {}).some(function (st) { return data.offSteps.indexOf(st) === -1 })
         if (used) kept[k] = v
       })
-      var out = { version: 2, steps: data.steps, idleMinutes: data.idleMinutes, videos: kept }
+      var out = { version: 3, steps: data.steps, offSteps: data.offSteps, migrations: data.migrations, idleMinutes: data.idleMinutes, videos: kept }
       var tmp = dataFile() + '.tmp'
       fs.writeFileSync(tmp, JSON.stringify(out, null, 1))
       fs.renameSync(tmp, dataFile())
@@ -220,8 +258,10 @@
     var v = data.videos[project.key]
     if (!v) v = data.videos[project.key] = { name: project.name, path: project.path, steps: {}, done: {}, skipped: {}, current: data.steps[0], updated: Date.now() }
     if (!v.skipped) v.skipped = {}
+    if (!v.done) v.done = {}
     v.path = project.path
     if (data.steps.indexOf(v.current) === -1) v.current = data.steps[0]
+    applyOffSteps(v)
     return v
   }
 
@@ -373,9 +413,45 @@
     renderReport()
     $('timer-settings').hidden = !live.editing
     if (live.editing) {
-      $('timer-steps-edit').value = data.steps.join('\n')
-      $('timer-idle').value = String(data.idleMinutes)
+      if (!live.settingsOpen) {
+        live.settingsOpen = true
+        $('timer-steps-edit').value = data.steps.join('\n')
+        $('timer-idle').value = String(data.idleMinutes)
+        live.offDraft = data.offSteps.slice()
+        renderOffList()
+      }
+    } else {
+      live.settingsOpen = false
     }
+  }
+
+  function editedSteps() {
+    var seen = {}
+    return $('timer-steps-edit').value.split(/\n|,/).map(function (s) { return s.trim() })
+      .filter(function (s) { if (!s || seen[s]) return false; seen[s] = true; return true })
+  }
+
+  // Interruptores "Normalmente não faço", um por etapa da lista que está sendo editada.
+  function renderOffList() {
+    var box = $('timer-off-list')
+    box.innerHTML = ''
+    editedSteps().forEach(function (step) {
+      var row = document.createElement('label')
+      row.className = 'switch-row'
+      var name = document.createElement('span')
+      name.textContent = step
+      var input = document.createElement('input')
+      input.type = 'checkbox'
+      input.setAttribute('role', 'switch')
+      input.checked = live.offDraft.indexOf(step) !== -1
+      input.addEventListener('change', function () {
+        live.offDraft = live.offDraft.filter(function (s) { return s !== step })
+        if (input.checked) live.offDraft.push(step)
+      })
+      row.appendChild(name)
+      row.appendChild(input)
+      box.appendChild(row)
+    })
   }
 
   var MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
@@ -564,11 +640,24 @@
   }
 
   function saveSettings() {
-    var steps = $('timer-steps-edit').value.split(/\n|,/).map(function (s) { return s.trim() }).filter(Boolean)
+    var steps = editedSteps()
     if (!steps.length) return
-    var seen = {}
-    data.steps = steps.filter(function (s) { if (seen[s]) return false; seen[s] = true; return true })
+    data.steps = steps
+    var before = data.offSteps
+    data.offSteps = live.offDraft.filter(function (s) { return steps.indexOf(s) !== -1 })
     data.idleMinutes = Number($('timer-idle').value) || 3
+    // Etapa recém-marcada como "não faço" já sai do vídeo aberto, se ainda não tem tempo nela.
+    var video = videoFor(live.project)
+    if (video && !video.finished) {
+      data.offSteps.forEach(function (s) {
+        if (before.indexOf(s) === -1 && !(video.steps[s] >= 1) && !video.done[s]) video.skipped[s] = true
+      })
+      if (video.skipped[video.current]) {
+        var next = pendingSteps(video)[0]
+        if (next) video.current = next
+      }
+      video.updated = Date.now()
+    }
     live.editing = false
     live.dirty = true
     save()
@@ -581,15 +670,18 @@
     video.steps = {}
     video.done = {}
     video.skipped = {}
+    delete video.offApplied
     delete video.finished
     video.updated = Date.now()
     video.current = data.steps[0]
+    applyOffSteps(video)
     live.dirty = true
     save()
     render()
   }
 
   function bind() {
+    $('timer-steps-edit').addEventListener('input', renderOffList)
     $('timer-toggle').addEventListener('click', toggle)
     $('timer-next').addEventListener('click', nextStep)
     $('timer-edit').addEventListener('click', function () { live.editing = !live.editing; render() })

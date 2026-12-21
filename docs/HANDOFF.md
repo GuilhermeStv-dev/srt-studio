@@ -6,6 +6,12 @@ O SRT Studio já possui fluxo funcional de ponta a ponta: mídia local → `fast
 
 Repositório: `GuilhermeStv-dev/srt-studio`. A `main` é o estado estável; mudanças devem usar branch + PR.
 
+Checkpoint de 2026-12-21 (D-033 adendo, painel b27):
+
+- aba **Tempo**: etapa nova **Pós-produção** (efeitos visuais) antes da Cor, e lista **"Normalmente não faço"** em "Etapas e pausa…" (Cor já vem marcada): essas etapas entram puladas em cada vídeo, fora do total e das médias;
+- testado no navegador com um `tempos.json` antigo (migração, vídeo concluído intacto, Cor pulada no vídeo aberto); falta conferir no Premiere do Windows e do Mac;
+- próximo passo: o usuário atualizar a `main` no PC, reabrir o Premiere e ver **b27**.
+
 Checkpoint de 2026-11-30 (D-035, branch `ai/transitions-tab`, base `ai/asset-library`):
 
 - nova aba **Transições** no painel: pico da transição exatamente na agulha (como o Animation Composer), "Do projeto aberto" (sequências 16:9 e 9:16 viram modelos com nome reconhecível), filtro de formato e visualização em lista;
